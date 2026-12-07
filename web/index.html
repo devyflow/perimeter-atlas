@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Perimeter Atlas reconciles external exposure, security advisories, and supplier dependencies from authorized evidence.">
+  <title>Perimeter Atlas — Exposure overview</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/intake.js" defer></script>
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to main content</a>
+  <div class="shell">
+    <aside class="sidebar">
+      <a class="brand" href="#overview" aria-label="Perimeter Atlas overview">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span>Perimeter<strong>Atlas</strong><small>Exposure intelligence</small></span>
+      </a>
+      <nav id="navigation" aria-label="Workspace"></nav>
+      <div class="source-status">
+        <span class="status-light" aria-hidden="true"></span>
+        <div><strong>Evidence monitor</strong><span id="snapshot-storage">Local snapshots</span></div>
+      </div>
+    </aside>
+    <div class="main-column">
+      <header class="toolbar">
+        <div class="toolbar-context">
+          <span id="organization">Perimeter Atlas</span>
+          <span id="origin-label" class="pill tone-gray">Loading</span>
+        </div>
+        <div class="toolbar-actions">
+          <label class="sr-only" for="workspace">Data workspace</label>
+          <select id="workspace">
+            <option value="demo">Demo workspace</option>
+            <option value="import">Imported evidence</option>
+          </select>
+          <button class="button" id="import" type="button">Import evidence</button>
+          <input type="file" id="evidence-file" accept=".json,application/json" hidden>
+        </div>
+      </header>
+      <main id="main" tabindex="-1">
+        <section class="page-title">
+          <div>
+            <h1 id="page-title">External exposure</h1>
+            <p id="page-subtitle">Loading the latest evidence snapshot.</p>
+          </div>
+          <button class="button primary" id="advance" type="button" hidden>Replay next snapshot</button>
+        </section>
+        <p id="hosted-evidence-disclosure" class="hosted-disclosure" hidden>Use approved exports for hosted analysis. Imports are processed by the hosted service and retained in this browser tab. Use the local edition for confidential evidence.</p>
+        <div id="notice" role="status" aria-live="polite" hidden></div>
+        <div id="content" aria-busy="true"></div>
+      </main>
+    </div>
+  </div>
+  <dialog id="detail" aria-labelledby="detail-title">
+    <div class="detail-header">
+      <div><h2 id="detail-title">Evidence</h2><p id="detail-subtitle"></p></div>
+      <form method="dialog"><button class="button close" aria-label="Close details">Close</button></form>
+    </div>
+    <div id="detail-body"></div>
+  </dialog>
+</body>
+</html>

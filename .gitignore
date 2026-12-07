@@ -1,0 +1,7 @@
+__pycache__/
+data/
+inbox/
+HANDOFF.md
+.env
+.env.*
+.vercel/

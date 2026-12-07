@@ -1,0 +1,121 @@
+"use strict";
+
+// Vercel analyzes submitted evidence in a stateless function. History belongs to this tab.
+window.atlasHosting = (() => {
+  const storageKey = "perimeter-atlas-hosted-snapshots-v1";
+  const demoKey = "perimeter-atlas-hosted-followup-v1";
+  const tracks = [
+    ["Asset", "assets", ["exposure", "owner", "business", "historical_only"]],
+    ["API", "endpoints", ["auth", "basis", "exposure", "version"]],
+    ["Infrastructure", "infrastructure", ["value", "ip", "ports", "tls", "expires", "fingerprint"]],
+    ["Finding", "findings", ["verdict", "version", "risk", "kev"]],
+    ["Dependency", "dependencies", ["criticality", "relation", "business"]],
+  ];
+  let history = [];
+  let advanced = false;
+  let demoData;
+  try {
+    const stored = JSON.parse(sessionStorage.getItem(storageKey) || "[]");
+    if (Array.isArray(stored)) history = stored;
+    advanced = sessionStorage.getItem(demoKey) === "yes";
+  } catch {}
+
+  function reply(value, status = 200) {
+    return new Response(JSON.stringify(value), {
+      status, headers: {"Content-Type": "application/json", "Cache-Control": "no-store"},
+    });
+  }
+
+  function makeChange(kind, status, subject, detail, evidence = [], previousEvidence) {
+    return {kind, status, subject, detail, evidence, previous_evidence: previousEvidence};
+  }
+
+  function changes(prior, current) {
+    if (!prior) return [];
+    const results = [];
+    for (const [kind, key, tracked] of tracks) {
+      const old = new Map(prior[key].map(row => [row.id, row]));
+      const newer = new Map(current[key].map(row => [row.id, row]));
+      for (const id of [...newer.keys()].sort()) {
+        if (!old.has(id)) results.push(makeChange(kind, "New", id, "First observed in this snapshot", newer.get(id).evidence));
+      }
+      for (const id of [...newer.keys()].sort()) {
+        const earlier = old.get(id);
+        if (!earlier) continue;
+        const current = newer.get(id);
+        const updated = tracked.filter(field => current[field] !== earlier[field]);
+        if (updated.length) results.push(makeChange(kind, "Changed", id, updated.join(", "), current.evidence));
+      }
+      if (current.completeness === "full") {
+        for (const id of [...old.keys()].sort()) {
+          if (!newer.has(id)) results.push(makeChange(kind, "No longer seen", id, "Absent from the newer complete batch", [], old.get(id).evidence));
+        }
+      }
+    }
+    const components = input => new Map(input.assets.flatMap(asset => asset.components.map(component => [asset.id + "|" + component.product, component])));
+    const oldComponents = components(prior);
+    const newComponents = components(current);
+    for (const id of [...newComponents.keys()].sort()) {
+      const earlier = oldComponents.get(id);
+      const current = newComponents.get(id);
+      if (!earlier || earlier.version !== current.version || earlier.conflict !== current.conflict) {
+        const detail = earlier ? (earlier.version || "Unknown") + " → " + (current.version || "Unknown") : "Observed version " + (current.version || "Unknown");
+        results.push(makeChange("Technology", earlier ? "Changed" : "New", id, detail, current.evidence));
+      }
+    }
+    return results;
+  }
+
+  function importedView() {
+    const [snapshot = null, previous = null] = history;
+    const timeline = [...history].reverse().map(row => ({
+      id: row.id, label: row.label, captured: row.captured, assets: row.assets.length,
+      applicable: row.findings.filter(item => item.verdict === "Applicable").length,
+    }));
+    return {origin: "import", snapshot, previous, changes: snapshot ? changes(previous, snapshot) : [], timeline};
+  }
+
+  async function demonstration() {
+    if (!demoData) {
+      const response = await fetch("/demo.json");
+      if (!response.ok) throw new Error("The public demo snapshots could not be loaded.");
+      demoData = await response.json();
+    }
+    return reply(advanced ? demoData.followup : demoData.initial);
+  }
+
+  async function addBatch(init) {
+    const response = await fetch("/api/evidence?mode=analyze", init);
+    if (!response.ok) return response;
+    const {snapshot} = await response.json();
+    const prior = history[0];
+    if (prior && (prior.organization !== snapshot.organization || JSON.stringify(prior.scope) !== JSON.stringify(snapshot.scope))) {
+      return reply({error: "This browser tab already has evidence for another scope. Open Atlas in a fresh tab to use a different workspace."}, 422);
+    }
+    if (history.some(item => item.id === snapshot.id)) return reply({id: snapshot.id, created: false});
+    history.unshift(snapshot);
+    history.sort((left, right) => Date.parse(right.captured) - Date.parse(left.captured));
+    history = history.slice(0, 12);
+    // Keep an in-memory workspace usable even when the browser's storage quota is exceeded.
+    try { sessionStorage.setItem(storageKey, JSON.stringify(history)); } catch {
+      try { sessionStorage.removeItem(storageKey); } catch {}
+    }
+    return reply({id: snapshot.id, created: true}, 201);
+  }
+
+  async function request(path, init) {
+    if (path === "/api/state?workspace=demo") return demonstration();
+    if (path === "/api/state?workspace=import") return reply(importedView());
+    if (path === "/api/intake/preview") return fetch("/api/evidence?mode=preview", init);
+    if (path === "/api/snapshots") return addBatch(init);
+    if (path === "/api/demo/advance") {
+      const created = !advanced;
+      advanced = true;
+      try { sessionStorage.setItem(demoKey, "yes"); } catch {}
+      return reply({id: "followup", created});
+    }
+    return fetch(path, init);
+  }
+
+  return {request};
+})();

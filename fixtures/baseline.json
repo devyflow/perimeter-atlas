@@ -1,0 +1,859 @@
+{
+  "schema": "atlas/v1",
+  "label": "Baseline",
+  "captured": "2026-12-06T04:30:00Z",
+  "organization": "Northstar Commerce",
+  "scope": {
+    "roots": [
+      "northstar.test",
+      "northstar-legacy.test"
+    ],
+    "addresses": [
+      "203.0.113.10",
+      "203.0.113.57"
+    ]
+  },
+  "completeness": "full",
+  "registry": [
+    {
+      "name": "www.northstar.test",
+      "owner": "Web Platform",
+      "business": "Storefront",
+      "type": "Website",
+      "criticality": 5,
+      "environment": "Production",
+      "exposure": "Public",
+      "evidence": "Northstar synthetic CMDB export for Storefront"
+    },
+    {
+      "name": "payments-prod.northstar.test",
+      "owner": "Payments SRE",
+      "business": "Checkout",
+      "type": "API",
+      "criticality": 5,
+      "environment": "Production",
+      "exposure": "Public",
+      "evidence": "Northstar synthetic CMDB export for Checkout"
+    },
+    {
+      "name": "identity-prod.northstar.test",
+      "owner": "Identity",
+      "business": "Authentication",
+      "type": "API",
+      "criticality": 5,
+      "environment": "Production",
+      "exposure": "Public",
+      "evidence": "Northstar synthetic CMDB export for Authentication"
+    },
+    {
+      "name": "orders-prod.northstar.test",
+      "owner": "Commerce",
+      "business": "Order Processing",
+      "type": "API",
+      "criticality": 4,
+      "environment": "Production",
+      "exposure": "Public",
+      "evidence": "Northstar synthetic CMDB export for Order Processing"
+    },
+    {
+      "name": "help.northstar.test",
+      "owner": "Customer Ops",
+      "business": "Support",
+      "type": "Portal",
+      "criticality": 3,
+      "environment": "Production",
+      "exposure": "Public",
+      "evidence": "Northstar synthetic CMDB export for Support"
+    },
+    {
+      "name": "crm-prod.northstar.test",
+      "owner": "Revenue Systems",
+      "business": "CRM",
+      "type": "SaaS portal",
+      "criticality": 4,
+      "environment": "Production",
+      "exposure": "Partner",
+      "evidence": "Northstar synthetic CMDB export for CRM"
+    },
+    {
+      "name": "qa-gateway.northstar.test",
+      "owner": "Quality Engineering",
+      "business": "Integration Testing",
+      "type": "API",
+      "criticality": 3,
+      "environment": "QA",
+      "exposure": "Private",
+      "evidence": "Northstar synthetic CMDB export for Integration Testing"
+    },
+    {
+      "name": "sandbox-lab.northstar.test",
+      "owner": "Platform Enablement",
+      "business": "Developer Sandbox",
+      "type": "Website",
+      "criticality": 2,
+      "environment": "Sandbox",
+      "exposure": "Partner",
+      "evidence": "Northstar synthetic CMDB export for Developer Sandbox"
+    },
+    {
+      "name": "203.0.113.10",
+      "owner": "Network SRE",
+      "business": "Edge Routing",
+      "type": "Public IP",
+      "criticality": 4,
+      "environment": "Production",
+      "exposure": "Public",
+      "evidence": "Northstar synthetic CMDB export for Edge Routing"
+    }
+  ],
+  "observations": [
+    {
+      "subject": "www.northstar.test",
+      "source": "dns",
+      "kind": "dns",
+      "data": {
+        "type": "A",
+        "value": "203.0.113.10",
+        "provider": "Meridian DNS"
+      },
+      "evidence": "Retained synthetic DNS owner export records a A relationship"
+    },
+    {
+      "subject": "payments-prod.northstar.test",
+      "source": "dns",
+      "kind": "dns",
+      "data": {
+        "type": "CNAME",
+        "value": "edge.northstar.test",
+        "provider": "Meridian DNS"
+      },
+      "evidence": "Retained synthetic DNS owner export records a CNAME relationship"
+    },
+    {
+      "subject": "identity-prod.northstar.test",
+      "source": "dns",
+      "kind": "dns",
+      "data": {
+        "type": "A",
+        "value": "203.0.113.10",
+        "provider": "Meridian DNS"
+      },
+      "evidence": "Retained synthetic DNS owner export records a A relationship"
+    },
+    {
+      "subject": "orders-prod.northstar.test",
+      "source": "dns",
+      "kind": "dns",
+      "data": {
+        "type": "A",
+        "value": "203.0.113.57",
+        "provider": "Meridian DNS"
+      },
+      "evidence": "Retained synthetic DNS owner export records a A relationship"
+    },
+    {
+      "subject": "help.northstar.test",
+      "source": "dns",
+      "kind": "dns",
+      "data": {
+        "type": "CNAME",
+        "value": "support.meridian.test",
+        "provider": "Meridian DNS"
+      },
+      "evidence": "Retained synthetic DNS owner export records a CNAME relationship"
+    },
+    {
+      "subject": "www.northstar.test",
+      "source": "certificate",
+      "kind": "certificate",
+      "data": {
+        "issuer": "Northstar Demo Trust",
+        "expires": "2027-02-11",
+        "fingerprint": "demo:storefront:2026",
+        "tls": "TLS 1.3"
+      },
+      "evidence": "Retained synthetic certificate metadata for www"
+    },
+    {
+      "subject": "payments-prod.northstar.test",
+      "source": "certificate",
+      "kind": "certificate",
+      "data": {
+        "issuer": "Northstar Demo Trust",
+        "expires": "2027-01-30",
+        "fingerprint": "demo:checkout:2026",
+        "tls": "TLS 1.3"
+      },
+      "evidence": "Retained synthetic certificate metadata for payments-prod"
+    },
+    {
+      "subject": "203.0.113.10",
+      "source": "service_inventory",
+      "kind": "infrastructure",
+      "data": {
+        "ip": "203.0.113.10",
+        "asn": "AS64496 (documentation)",
+        "cloud": "Meridian Compute",
+        "ports": [
+          443
+        ],
+        "tls": "TLS 1.3",
+        "cdn": "Cirrus Edge",
+        "waf": "Enabled"
+      },
+      "evidence": "Owner-supplied service, TLS, and edge inventory"
+    },
+    {
+      "subject": "orders-prod.northstar.test",
+      "source": "service_inventory",
+      "kind": "infrastructure",
+      "data": {
+        "ip": "203.0.113.57",
+        "asn": "AS64496 (documentation)",
+        "cloud": "Meridian Compute",
+        "ports": [
+          443
+        ],
+        "tls": "TLS 1.3"
+      },
+      "evidence": "Existing service inventory records HTTPS on the order gateway"
+    },
+    {
+      "subject": "northstar-legacy.test",
+      "source": "historical_dns",
+      "kind": "dns",
+      "data": {
+        "type": "A",
+        "value": "198.51.100.24",
+        "provider": "Archive"
+      },
+      "evidence": "Historical archive record with no current owner evidence"
+    },
+    {
+      "subject": "identity-prod.northstar.test",
+      "source": "cloud",
+      "kind": "component",
+      "data": {
+        "product": "northstar/id-gateway",
+        "version": "1.9.6",
+        "category": "Identity gateway"
+      },
+      "evidence": "Provider component inventory identifies northstar/id-gateway 1.9.6"
+    },
+    {
+      "subject": "orders-prod.northstar.test",
+      "source": "cloud",
+      "kind": "component",
+      "data": {
+        "product": "northstar/order-router",
+        "version": "1.7.2",
+        "category": "API framework"
+      },
+      "evidence": "Provider component inventory identifies northstar/order-router 1.7.2"
+    },
+    {
+      "subject": "help.northstar.test",
+      "source": "cloud",
+      "kind": "component",
+      "data": {
+        "product": "northstar/portal-cms",
+        "version": "4.2.9",
+        "category": "CMS"
+      },
+      "evidence": "Provider component inventory identifies northstar/portal-cms 4.2.9"
+    },
+    {
+      "subject": "crm-prod.northstar.test",
+      "source": "cloud",
+      "kind": "component",
+      "data": {
+        "product": "northstar/saas-bridge",
+        "version": "3.4.1",
+        "category": "SaaS connector"
+      },
+      "evidence": "Provider component inventory identifies northstar/saas-bridge 3.4.1"
+    },
+    {
+      "subject": "qa-gateway.northstar.test",
+      "source": "cloud",
+      "kind": "component",
+      "data": {
+        "product": "northstar/api-mesh",
+        "version": "2.6.3",
+        "category": "API gateway"
+      },
+      "evidence": "Provider component inventory identifies northstar/api-mesh 2.6.3"
+    },
+    {
+      "subject": "sandbox-lab.northstar.test",
+      "source": "http_metadata",
+      "kind": "component",
+      "data": {
+        "product": "northstar/dev-runtime",
+        "version": "0.12.1",
+        "category": "Runtime"
+      },
+      "evidence": "Provider component inventory identifies northstar/dev-runtime 0.12.1"
+    },
+    {
+      "subject": "203.0.113.10",
+      "source": "cloud",
+      "kind": "component",
+      "data": {
+        "product": "northstar/tls-proxy",
+        "version": "5.2.1",
+        "category": "Edge proxy"
+      },
+      "evidence": "Provider component inventory identifies northstar/tls-proxy 5.2.1"
+    },
+    {
+      "subject": "identity-prod.northstar.test",
+      "source": "cloud",
+      "kind": "component",
+      "data": {
+        "product": "northstar/cache-engine",
+        "version": "3.9.0",
+        "category": "Database"
+      },
+      "evidence": "Provider component inventory identifies northstar/cache-engine 3.9.0"
+    },
+    {
+      "subject": "orders-prod.northstar.test",
+      "source": "cloud",
+      "kind": "component",
+      "data": {
+        "product": "northstar/compute-os",
+        "version": "10.2.1",
+        "category": "Operating system"
+      },
+      "evidence": "Provider component inventory identifies northstar/compute-os 10.2.1"
+    },
+    {
+      "subject": "orders-prod.northstar.test",
+      "source": "cloud",
+      "kind": "component",
+      "data": {
+        "product": "northstar/backend-runtime",
+        "version": "18.5.1",
+        "category": "Language runtime"
+      },
+      "evidence": "Provider component inventory identifies northstar/backend-runtime 18.5.1"
+    },
+    {
+      "subject": "identity-prod.northstar.test",
+      "source": "gateway",
+      "kind": "profile",
+      "data": {
+        "exposure": "Public",
+        "facts": {
+          "legacy-compatibility": false
+        }
+      },
+      "evidence": "Owner-provided export of route exposure and service configuration"
+    },
+    {
+      "subject": "qa-gateway.northstar.test",
+      "source": "gateway",
+      "kind": "profile",
+      "data": {
+        "exposure": "Private",
+        "facts": {
+          "debug-module": true
+        }
+      },
+      "evidence": "Owner-provided export of route exposure and service configuration"
+    },
+    {
+      "subject": "www.northstar.test",
+      "source": "gateway",
+      "kind": "endpoint",
+      "data": {
+        "protocol": "REST",
+        "method": "GET",
+        "path": "/api/catalog",
+        "version": "v1",
+        "auth": "Public read",
+        "documented": true,
+        "exposure": "Public",
+        "documentation": "Service catalog / schema export"
+      },
+      "evidence": "Gateway and API catalog evidence for GET /api/catalog"
+    },
+    {
+      "subject": "www.northstar.test",
+      "source": "gateway",
+      "kind": "endpoint",
+      "data": {
+        "protocol": "REST",
+        "method": "GET",
+        "path": "/api/recommendations",
+        "version": "v2",
+        "auth": "Public read",
+        "documented": true,
+        "exposure": "Public",
+        "documentation": "Service catalog / schema export"
+      },
+      "evidence": "Gateway and API catalog evidence for GET /api/recommendations"
+    },
+    {
+      "subject": "payments-prod.northstar.test",
+      "source": "gateway",
+      "kind": "endpoint",
+      "data": {
+        "protocol": "REST",
+        "method": "POST",
+        "path": "/api/checkout",
+        "version": "v3",
+        "auth": "OAuth 2.0",
+        "documented": true,
+        "exposure": "Public",
+        "documentation": "Service catalog / schema export"
+      },
+      "evidence": "Gateway and API catalog evidence for POST /api/checkout"
+    },
+    {
+      "subject": "payments-prod.northstar.test",
+      "source": "gateway",
+      "kind": "endpoint",
+      "data": {
+        "protocol": "REST",
+        "method": "GET",
+        "path": "/api/receipts",
+        "version": "v3",
+        "auth": "OAuth 2.0",
+        "documented": true,
+        "exposure": "Public",
+        "documentation": "Service catalog / schema export"
+      },
+      "evidence": "Gateway and API catalog evidence for GET /api/receipts"
+    },
+    {
+      "subject": "payments-prod.northstar.test",
+      "source": "gateway",
+      "kind": "endpoint",
+      "data": {
+        "protocol": "REST",
+        "method": "POST",
+        "path": "/webhooks/payment-status",
+        "version": "v2",
+        "auth": "Signed request",
+        "documented": true,
+        "exposure": "Public",
+        "documentation": "Service catalog / schema export"
+      },
+      "evidence": "Gateway and API catalog evidence for POST /webhooks/payment-status"
+    },
+    {
+      "subject": "identity-prod.northstar.test",
+      "source": "gateway",
+      "kind": "endpoint",
+      "data": {
+        "protocol": "REST",
+        "method": "POST",
+        "path": "/oauth/token",
+        "version": "v2",
+        "auth": "Client authentication",
+        "documented": true,
+        "exposure": "Public",
+        "documentation": "Service catalog / schema export"
+      },
+      "evidence": "Gateway and API catalog evidence for POST /oauth/token"
+    },
+    {
+      "subject": "identity-prod.northstar.test",
+      "source": "gateway",
+      "kind": "endpoint",
+      "data": {
+        "protocol": "REST",
+        "method": "GET",
+        "path": "/api/session",
+        "version": "v2",
+        "auth": "OAuth 2.0",
+        "documented": true,
+        "exposure": "Public",
+        "documentation": "Service catalog / schema export"
+      },
+      "evidence": "Gateway and API catalog evidence for GET /api/session"
+    },
+    {
+      "subject": "orders-prod.northstar.test",
+      "source": "gateway",
+      "kind": "endpoint",
+      "data": {
+        "protocol": "REST",
+        "method": "GET",
+        "path": "/api/orders",
+        "version": "v2",
+        "auth": "OAuth 2.0",
+        "documented": true,
+        "exposure": "Public",
+        "documentation": "Service catalog / schema export"
+      },
+      "evidence": "Gateway and API catalog evidence for GET /api/orders"
+    },
+    {
+      "subject": "orders-prod.northstar.test",
+      "source": "gateway",
+      "kind": "endpoint",
+      "data": {
+        "protocol": "REST",
+        "method": "POST",
+        "path": "/api/fulfillment",
+        "version": "v2",
+        "auth": "Mutual TLS",
+        "documented": true,
+        "exposure": "Public",
+        "documentation": "Service catalog / schema export"
+      },
+      "evidence": "Gateway and API catalog evidence for POST /api/fulfillment"
+    },
+    {
+      "subject": "help.northstar.test",
+      "source": "gateway",
+      "kind": "endpoint",
+      "data": {
+        "protocol": "GRAPHQL",
+        "method": "POST",
+        "path": "/graphql",
+        "version": "v1",
+        "auth": "OAuth 2.0",
+        "documented": true,
+        "exposure": "Public",
+        "documentation": "Service catalog / schema export"
+      },
+      "evidence": "Gateway and API catalog evidence for POST /graphql"
+    },
+    {
+      "subject": "crm-prod.northstar.test",
+      "source": "gateway",
+      "kind": "endpoint",
+      "data": {
+        "protocol": "SOAP",
+        "method": "POST",
+        "path": "/crm/service",
+        "version": "v1",
+        "auth": "WS-Security",
+        "documented": true,
+        "exposure": "Partner",
+        "documentation": "Service catalog / schema export"
+      },
+      "evidence": "Gateway and API catalog evidence for POST /crm/service"
+    },
+    {
+      "subject": "qa-gateway.northstar.test",
+      "source": "gateway",
+      "kind": "endpoint",
+      "data": {
+        "protocol": "REST",
+        "method": "GET",
+        "path": "/api/fixtures",
+        "version": "v2",
+        "auth": "Service identity",
+        "documented": false,
+        "exposure": "Private",
+        "documentation": ""
+      },
+      "evidence": "Gateway and API catalog evidence for GET /api/fixtures"
+    },
+    {
+      "subject": "sandbox-lab.northstar.test",
+      "source": "gateway",
+      "kind": "endpoint",
+      "data": {
+        "protocol": "GRAPHQL",
+        "method": "POST",
+        "path": "/sandbox/graphql",
+        "version": "v1",
+        "auth": "Lab SSO",
+        "documented": true,
+        "exposure": "Partner",
+        "documentation": "Service catalog / schema export"
+      },
+      "evidence": "Gateway and API catalog evidence for POST /sandbox/graphql"
+    },
+    {
+      "subject": "www.northstar.test",
+      "source": "cloud",
+      "kind": "dependency",
+      "data": {
+        "vendor": "Cirrus Edge",
+        "category": "CDN / WAF",
+        "relation": "Serves storefront content",
+        "criticality": 5
+      },
+      "evidence": "Approved application dependency inventory records Serves storefront content"
+    },
+    {
+      "subject": "www.northstar.test",
+      "source": "cloud",
+      "kind": "dependency",
+      "data": {
+        "vendor": "Scope Analytics",
+        "category": "Analytics",
+        "relation": "Processes aggregate usage events",
+        "criticality": 2
+      },
+      "evidence": "Approved application dependency inventory records Processes aggregate usage events"
+    },
+    {
+      "subject": "payments-prod.northstar.test",
+      "source": "cloud",
+      "kind": "dependency",
+      "data": {
+        "vendor": "PillarPay",
+        "category": "Payments",
+        "relation": "Processes payment authorisations",
+        "criticality": 5
+      },
+      "evidence": "Approved application dependency inventory records Processes payment authorisations"
+    },
+    {
+      "subject": "payments-prod.northstar.test",
+      "source": "cloud",
+      "kind": "dependency",
+      "data": {
+        "vendor": "Meridian Compute",
+        "category": "Cloud",
+        "relation": "Hosts checkout runtime",
+        "criticality": 5
+      },
+      "evidence": "Approved application dependency inventory records Hosts checkout runtime"
+    },
+    {
+      "subject": "identity-prod.northstar.test",
+      "source": "cloud",
+      "kind": "dependency",
+      "data": {
+        "vendor": "Keyhouse Identity",
+        "category": "Identity",
+        "relation": "Provides workforce sign-in",
+        "criticality": 5
+      },
+      "evidence": "Approved application dependency inventory records Provides workforce sign-in"
+    },
+    {
+      "subject": "orders-prod.northstar.test",
+      "source": "cloud",
+      "kind": "dependency",
+      "data": {
+        "vendor": "Meridian Compute",
+        "category": "Cloud",
+        "relation": "Hosts order processing",
+        "criticality": 5
+      },
+      "evidence": "Approved application dependency inventory records Hosts order processing"
+    },
+    {
+      "subject": "help.northstar.test",
+      "source": "cloud",
+      "kind": "dependency",
+      "data": {
+        "vendor": "Beacon Support",
+        "category": "Support SaaS",
+        "relation": "Hosts customer support workflows",
+        "criticality": 3
+      },
+      "evidence": "Approved application dependency inventory records Hosts customer support workflows"
+    },
+    {
+      "subject": "crm-prod.northstar.test",
+      "source": "cloud",
+      "kind": "dependency",
+      "data": {
+        "vendor": "Harbor CRM",
+        "category": "CRM SaaS",
+        "relation": "Synchronizes customer records",
+        "criticality": 4
+      },
+      "evidence": "Approved application dependency inventory records Synchronizes customer records"
+    },
+    {
+      "subject": "qa-gateway.northstar.test",
+      "source": "cloud",
+      "kind": "dependency",
+      "data": {
+        "vendor": "Meridian Compute",
+        "category": "Cloud",
+        "relation": "Hosts integration test gateway",
+        "criticality": 2
+      },
+      "evidence": "Approved application dependency inventory records Hosts integration test gateway"
+    },
+    {
+      "subject": "203.0.113.10",
+      "source": "cloud",
+      "kind": "dependency",
+      "data": {
+        "vendor": "Cirrus Edge",
+        "category": "CDN / WAF",
+        "relation": "Terminates external web traffic",
+        "criticality": 4
+      },
+      "evidence": "Approved application dependency inventory records Terminates external web traffic"
+    },
+    {
+      "subject": "payments-prod.northstar.test",
+      "source": "cloud",
+      "kind": "component",
+      "data": {
+        "product": "northstar/payments-gateway",
+        "version": "3.1.7",
+        "category": "API gateway"
+      },
+      "evidence": "Provider component inventory identifies northstar/payments-gateway 3.1.7"
+    },
+    {
+      "subject": "www.northstar.test",
+      "source": "cloud",
+      "kind": "component",
+      "data": {
+        "product": "northstar/web-runtime",
+        "version": "1.6.1",
+        "category": "Web server"
+      },
+      "evidence": "Provider component inventory identifies northstar/web-runtime 1.6.1"
+    }
+  ],
+  "advisories": [
+    {
+      "id": "DEMO-2026-001",
+      "product": "northstar/payments-gateway",
+      "title": "Payment gateway update required",
+      "lower": "3.0.0",
+      "upper": "3.2.1",
+      "cvss": 9.6,
+      "epss": 0.83,
+      "kev": true,
+      "action": "Upgrade the checkout gateway to 3.2.1 or newer and confirm the deployed version with the Payments SRE owner.",
+      "requires": {},
+      "score_date": "2026-12-07",
+      "source": "demo advisory catalog",
+      "evidence": "Synthetic advisory and example CVSS, EPSS and KEV fields for evaluation."
+    },
+    {
+      "id": "DEMO-2026-002",
+      "product": "northstar/web-runtime",
+      "title": "Web runtime patch verification",
+      "lower": "1.5.0",
+      "upper": "1.6.8",
+      "cvss": 8.1,
+      "epss": 0.42,
+      "kev": false,
+      "action": "Confirm the deployed web runtime version against the rollout records.",
+      "requires": {},
+      "score_date": "2026-12-07",
+      "source": "demo advisory catalog",
+      "evidence": "Synthetic advisory and example CVSS, EPSS and KEV fields for evaluation."
+    },
+    {
+      "id": "DEMO-2026-003",
+      "product": "northstar/id-gateway",
+      "title": "Legacy identity module posture",
+      "lower": "1.8.0",
+      "upper": "1.10.0",
+      "cvss": 8.8,
+      "epss": 0.29,
+      "kev": false,
+      "action": "Keep the legacy compatibility module disabled and validate the configuration in the next export.",
+      "requires": {
+        "legacy-compatibility": true
+      },
+      "score_date": "2026-12-07",
+      "source": "demo advisory catalog",
+      "evidence": "Synthetic advisory and example CVSS, EPSS and KEV fields for evaluation."
+    },
+    {
+      "id": "DEMO-2026-004",
+      "product": "northstar/order-router",
+      "title": "Order router maintenance release",
+      "lower": "1.7.0",
+      "upper": "1.8.0",
+      "cvss": 7.5,
+      "epss": 0.37,
+      "kev": false,
+      "action": "Schedule the 1.8.0 upgrade and confirm API smoke-test results.",
+      "requires": {},
+      "score_date": "2026-12-07",
+      "source": "demo advisory catalog",
+      "evidence": "Synthetic advisory and example CVSS, EPSS and KEV fields for evaluation."
+    },
+    {
+      "id": "DEMO-2026-005",
+      "product": "northstar/api-mesh",
+      "title": "Debug module exposure review",
+      "lower": "2.6.0",
+      "upper": "2.6.8",
+      "cvss": 8.6,
+      "epss": 0.5,
+      "kev": false,
+      "action": "Disable the debug module and review gateway exposure with Platform Engineering.",
+      "requires": {
+        "debug-module": true
+      },
+      "score_date": "2026-12-07",
+      "source": "demo advisory catalog",
+      "evidence": "Synthetic advisory and example CVSS, EPSS and KEV fields for evaluation."
+    },
+    {
+      "id": "DEMO-2026-006",
+      "product": "northstar/dev-runtime",
+      "title": "Runtime package version confidence",
+      "lower": "0.12.0",
+      "upper": "0.13.0",
+      "cvss": 6.1,
+      "epss": 0.17,
+      "kev": false,
+      "action": "Get package-manager evidence from the sandbox owner before opening a patch ticket.",
+      "requires": {},
+      "score_date": "2026-12-07",
+      "source": "demo advisory catalog",
+      "evidence": "Synthetic advisory and example CVSS, EPSS and KEV fields for evaluation."
+    },
+    {
+      "id": "DEMO-2026-007",
+      "product": "npm/atlas-parser-kit",
+      "title": "Parser dependency update",
+      "lower": "2.0.0",
+      "upper": "2.3.0",
+      "cvss": 7.8,
+      "epss": 0.21,
+      "kev": false,
+      "action": "Upgrade the parser dependency and confirm the new SBOM component version.",
+      "requires": {},
+      "score_date": "2026-12-07",
+      "source": "demo advisory catalog",
+      "evidence": "Synthetic advisory and example CVSS, EPSS and KEV fields for evaluation."
+    },
+    {
+      "id": "DEMO-2026-008",
+      "product": "northstar/portal-cms",
+      "title": "Support portal security update",
+      "lower": "4.1.0",
+      "upper": "4.3.0",
+      "cvss": 7.6,
+      "epss": 0.44,
+      "kev": false,
+      "action": "Plan the portal CMS maintenance update with Customer Ops.",
+      "requires": {},
+      "score_date": "2026-12-07",
+      "source": "demo advisory catalog",
+      "evidence": "Synthetic advisory and example CVSS, EPSS and KEV fields for evaluation."
+    }
+  ],
+  "boms": [
+    {
+      "asset": "www.northstar.test",
+      "document": {
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.5",
+        "components": [
+          {
+            "name": "atlas-parser-kit",
+            "version": "2.1.4",
+            "purl": "pkg:npm/atlas-parser-kit@2.1.4"
+          }
+        ]
+      }
+    }
+  ]
+}

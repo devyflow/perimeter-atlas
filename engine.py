@@ -1,0 +1,604 @@
+"""Evidence normalization, local ML, and defender-facing risk analysis."""
+
+import ipaddress
+import math
+import re
+from collections import Counter, defaultdict
+from datetime import date, datetime
+from urllib.parse import unquote
+
+
+ENVIRONMENTS = ("Production", "UAT", "QA", "Development", "Testing", "Sandbox")
+LABELED_NAMES = {
+    "Production": ("prod storefront", "live public billing", "www production retail", "customer live gateway"),
+    "UAT": ("uat preview", "acceptance shop", "uat stage payments", "user acceptance staging"),
+    "QA": ("qa release", "quality verification", "qa regression", "quality assurance"),
+    "Development": ("dev feature", "development local", "dev build", "developer branch"),
+    "Testing": ("test runner", "testing integration", "test smoke", "integration testing"),
+    "Sandbox": ("sandbox trial", "lab sandbox", "demo playground", "sandbox isolated"),
+}
+MODEL_HOLDOUT = {
+    "Production": ("live accounts", "prod profile"),
+    "UAT": ("uat catalog", "acceptance dashboard"),
+    "QA": ("qa auth", "quality audit"),
+    "Development": ("dev catalog", "development backend"),
+    "Testing": ("test api", "testing integration jobs"),
+    "Sandbox": ("sandbox reports", "playground accounts"),
+}
+SIGNAL_TYPES = {
+    "registry": 1.00, "cloud": .91, "gateway": .88, "sbom": .90,
+    "dns": .73, "certificate": .68, "http_metadata": .70,
+    "service_inventory": .82, "historical_dns": .48, "openapi": .65,
+}
+HTTP_METHODS = frozenset(("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "TRACE"))
+ATTRIBUTION_TRAINING = (
+    (("dns", "certificate", "gateway"), 1), (("cloud", "gateway"), 1),
+    (("cloud", "dns"), 1), (("service_inventory", "dns", "certificate"), 1),
+    (("gateway", "certificate"), 1), (("sbom", "cloud"), 1),
+    (("cloud",), 1), (("gateway", "sbom"), 1),
+    (("historical_dns",), 0), (("certificate",), 0), (("dns",), 0),
+    (("http_metadata",), 0), (("dns", "http_metadata"), 0),
+    (("historical_dns", "certificate"), 0), (("historical_dns", "http_metadata"), 0),
+    (("certificate", "http_metadata"), 0),
+)
+ATTRIBUTION_HOLDOUT = (
+    (("dns", "gateway", "certificate", "service_inventory"), 1),
+    (("dns", "cloud", "sbom"), 1), (("gateway", "cloud", "certificate"), 1),
+    (("historical_dns", "dns"), 0), (("historical_dns", "dns", "http_metadata"), 0), (("dns", "certificate"), 0),
+)
+KINDS = {"dns", "certificate", "infrastructure", "component", "endpoint", "dependency", "profile"}
+NAME = re.compile(r"(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9][a-z0-9-]{0,62}$")
+VERSION = re.compile(r"^v?(\d{1,9}(?:\.\d{1,9}){0,4})$", re.I)
+LABEL = re.compile(r"[a-z0-9]+")
+COMPONENT = re.compile(r"[a-z0-9][a-z0-9._/@-]{0,100}", re.I)
+
+
+class EvidenceError(ValueError):
+    """Invalid or incompatible batch input."""
+
+
+def text(value, limit=160):
+    return " ".join(value.split())[:limit] if isinstance(value, str) else ""
+
+
+def host(value):
+    value = text(value, 255).lower().rstrip(".")
+    try:
+        return str(ipaddress.ip_address(value))
+    except ValueError:
+        return value if NAME.fullmatch(value) else ""
+
+
+def timestamp(value):
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        if parsed.tzinfo is None:
+            raise ValueError
+        return parsed
+    except (AttributeError, TypeError, ValueError) as error:
+        raise EvidenceError("Timestamp must be ISO 8601 with a timezone.") from error
+
+
+def valid_date(value):
+    try:
+        return date.fromisoformat(value).isoformat()
+    except (TypeError, ValueError):
+        return ""
+
+
+def score(value, low=0, high=1, default=None):
+    if type(value) in (int, float) and low <= value <= high and math.isfinite(value):
+        return float(value)
+    return default
+
+
+def rows(obj, key, limit):
+    values = obj.get(key, [])
+    if not isinstance(values, list) or len(values) > limit or any(not isinstance(x, dict) for x in values):
+        raise EvidenceError(f"{key} must contain up to {limit} objects.")
+    return values
+
+
+def normalized_version(value):
+    match = VERSION.fullmatch(text(value, 32))
+    if not match:
+        return None
+    parts = tuple(int(part) for part in match[1].split("."))
+    return parts + (0,) * (5 - len(parts))
+
+
+def product_key(value):
+    value = text(value, 101).lower()
+    return value if COMPONENT.fullmatch(value) else ""
+
+
+def package_url_key(value):
+    purl = text(value, 220).split("#", 1)[0].split("?", 1)[0]
+    if not purl.startswith("pkg:") or "/" not in purl:
+        return ""
+    package = unquote(purl[4:])
+    if package.rfind("@") > package.rfind("/"):
+        package = package.rsplit("@", 1)[0]
+    return product_key(package)
+
+
+def _environment_terms(names):
+    return Counter(word for item in names for word in LABEL.findall(item.lower()))
+
+
+TRAINING_WORDS = {env: _environment_terms(names) for env, names in LABELED_NAMES.items()}
+VOCABULARY = {word for inventory in TRAINING_WORDS.values() for word in inventory}
+
+
+def _attribution_features(sources):
+    known_sources = set(sources)
+    verified_fraction = len(known_sources & {"cloud", "gateway", "sbom", "service_inventory"})
+    contextual_fraction = len(known_sources & {"dns", "certificate"})
+    return (1, min(verified_fraction, 2), contextual_fraction, float("historical_dns" in known_sources), float("http_metadata" in known_sources))
+
+
+def _logistic(features, weights):
+    return 1 / (1 + math.exp(-sum(feature * weight for feature, weight in zip(features, weights))))
+
+
+def _train_attribution():
+    examples = [(_attribution_features(sources), label) for sources, label in ATTRIBUTION_TRAINING]
+    weights = [0.0] * len(examples[0][0])
+    for _ in range(350):
+        gradient = [0.0] * len(weights)
+        for features, label in examples:
+            residual = label - _logistic(features, weights)
+            gradient = [old + residual * x for old, x in zip(gradient, features)]
+        weights = [w + .38 * (g / len(examples) - .025 * w) for w, g in zip(weights, gradient)]
+    return tuple(weights)
+
+
+ATTRIBUTION_WEIGHTS = _train_attribution()
+
+
+def classify_environment(value, authoritative=None):
+    if authoritative in ENVIRONMENTS:
+        return {"label": authoritative, "confidence": 1, "model": "registry", "signals": ["Recorded environment tag"]}
+    words = set(LABEL.findall(value.lower())) & VOCABULARY
+    if not words:
+        return {"label": "Unclassified", "confidence": 0, "model": "Naive Bayes", "signals": ["No recognized naming cues"]}
+    log_likelihood = {}
+    for env, inventory in TRAINING_WORDS.items():
+        denominator = sum(inventory.values()) + len(VOCABULARY)
+        log_likelihood[env] = sum(math.log((inventory[word] + 1) / denominator) for word in words)
+    highest = max(log_likelihood, key=log_likelihood.get)
+    weights = {env: math.exp(value - log_likelihood[highest]) for env, value in log_likelihood.items()}
+    confidence = round(1 / sum(weights.values()), 3)
+    return {
+        "label": highest if confidence >= .28 else "Unclassified",
+        "confidence": confidence,
+        "model": "Naive Bayes",
+        "signals": sorted(words),
+    }
+
+
+def _observation_evidence(item, ref, captured):
+    return {
+        "id": ref,
+        "source": text(item.get("source"), 32),
+        "time": text(item.get("at"), 45) or captured,
+        "summary": text(item.get("evidence"), 230) or f"Imported {item.get('kind', 'registry')} record",
+    }
+
+
+def valid_scope(batch):
+    scope = batch.get("scope")
+    if not isinstance(scope, dict):
+        raise EvidenceError("A scope object with authorized roots or public addresses is required.")
+    roots = scope.get("roots", [])
+    addresses = scope.get("addresses", [])
+    if not isinstance(roots, list) or not isinstance(addresses, list) or len(roots) + len(addresses) > 300:
+        raise EvidenceError("Scope lists must contain at most 300 entries.")
+    roots = [host(value) for value in roots]
+    if any(not value or ":" in value or re.fullmatch(r"[\d.]+", value) for value in roots):
+        raise EvidenceError("Every scope root must be an exact domain name.")
+    allowed_addresses = []
+    for address in addresses:
+        try:
+            if not isinstance(address, str):
+                raise ValueError
+            allowed_addresses.append(str(ipaddress.ip_address(address)))
+        except (TypeError, ValueError) as error:
+            raise EvidenceError("Scope addresses must be exact IP addresses.") from error
+    if not roots and not allowed_addresses:
+        raise EvidenceError("At least one authorized domain root or IP address is required.")
+    return {"roots": sorted(set(roots)), "addresses": sorted(set(allowed_addresses))}
+
+
+def in_scope(name, scope):
+    return name in scope["addresses"] or any(name == root or name.endswith("." + root) for root in scope["roots"])
+
+
+def _keep_observation(records, key, data, reference, reliability):
+    if key not in records:
+        records[key] = {"data": data, "strength": reliability, "evidence": [reference]}
+    else:
+        entry = records[key]
+        entry["evidence"].append(reference)
+        if reliability > entry["strength"]:
+            entry["data"] = {**entry["data"], **data}
+            entry["strength"] = reliability
+
+
+def _add_component(asset, row, ref, weight):
+    product = product_key(row.get("product"))
+    if not product:
+        return
+    version = text(row.get("version"), 64)
+    component = {"product": product, "version": version, "category": text(row.get("category"), 36) or "component"}
+    asset["component_records"].setdefault(product, {})
+    _keep_observation(asset["component_records"][product], version, component, ref, weight)
+
+
+def _store_observation(asset, item, ref):
+    kind = item["kind"]
+    data = item["data"]
+    weight = SIGNAL_TYPES[item["source"]]
+    if kind == "component":
+        _add_component(asset, data, ref, weight)
+    elif kind == "endpoint":
+        route = text(data.get("path"), 200)
+        if not route.startswith("/") or route.startswith("//") or "?" in route or "#" in route:
+            return
+        protocol = text(data.get("protocol"), 12).upper()
+        method = text(data.get("method"), 10).upper()
+        if protocol not in ("REST", "SOAP", "GRAPHQL") or method not in HTTP_METHODS:
+            return
+        key = f"{protocol} {method} {route}"
+        endpoint = {
+            "protocol": "GraphQL" if protocol == "GRAPHQL" else protocol,
+            "method": method, "path": route, "version": text(data.get("version"), 40) or "Unknown",
+            "auth": text(data.get("auth"), 65) or "Unknown",
+            "documented": data.get("documented") is True,
+            "observed": item["source"] != "openapi",
+            "exposure": text(data.get("exposure"), 30) or "Unknown",
+            "documentation": text(data.get("documentation"), 120),
+        }
+        records = asset["endpoint_records"]
+        previous = records.get(key, {}).get("data", {})
+        _keep_observation(records, key, endpoint, ref, weight)
+        merged = records[key]["data"]
+        merged["documented"] = bool(previous.get("documented") or endpoint["documented"])
+        merged["observed"] = bool(previous.get("observed") or endpoint["observed"])
+        merged["documentation"] = merged["documentation"] or previous.get("documentation") or endpoint["documentation"]
+    elif kind == "dependency":
+        vendor = text(data.get("vendor"), 80)
+        relation = text(data.get("relation"), 55)
+        if vendor and relation:
+            _keep_observation(asset["dependency_records"], f"{vendor}|{relation}", {
+                "vendor": vendor, "relation": relation, "category": text(data.get("category"), 60) or "Service",
+                "criticality": score(data.get("criticality"), 1, 5, 3),
+            }, ref, weight)
+    elif kind in ("dns", "certificate", "infrastructure"):
+        fields = {
+            "dns": ("type", "value", "provider"),
+            "certificate": ("issuer", "expires", "fingerprint", "tls", "record_id"),
+            "infrastructure": ("ip", "asn", "cloud", "ports", "tls", "cdn", "waf", "provider"),
+        }[kind]
+        display = {field: text(str(data[field]), 95) for field in fields if field in data}
+        if display:
+            identity = "|".join(display.get(field, "") for field in ("type", "value")) if kind == "dns" else display.get("record_id") or display.get("ip") or display.get("issuer") or "current"
+            key = kind + "|" + identity
+            _keep_observation(asset["infrastructure_records"], key, {"kind": kind, **display}, ref, weight)
+    elif kind == "profile":
+        value = data.get("exposure")
+        if value in ("Public", "Partner", "Private") and weight >= asset["profile_strength"] and asset["registry_exposure"] is None:
+            asset["exposure"] = value
+            asset["profile_strength"] = weight
+        if isinstance(data.get("facts"), dict):
+            for key, value in data["facts"].items():
+                key = product_key(key)
+                if key and type(value) in (str, bool) and weight >= asset["fact_strength"].get(key, 0):
+                    asset["facts"][key] = text(value, 50) if isinstance(value, str) else value
+                    asset["fact_strength"][key] = weight
+
+
+def _new_asset(name, registry=None, reference=None):
+    record = registry or {}
+    visibility = record.get("exposure")
+    return {
+        "id": name, "name": name, "registered": registry is not None,
+        "owner": text(record.get("owner"), 90) or "Unassigned",
+        "business": text(record.get("business"), 85) or "Ownership review",
+        "type": text(record.get("type"), 42) or "Discovered asset",
+        "criticality": score(record.get("criticality"), 1, 5, 2),
+        "exposure": visibility if visibility in ("Public", "Partner", "Private") else "Unknown",
+        "registry_exposure": visibility if visibility in ("Public", "Partner", "Private") else None,
+        "profile_strength": 0, "environment_tag": record.get("environment"),
+        "fact_strength": {}, "facts": {},
+        "component_records": {}, "endpoint_records": {}, "dependency_records": {}, "infrastructure_records": {},
+        "sources": {"registry"} if registry is not None else set(),
+        "evidence": [reference] if reference else [], "historical_only": registry is None,
+    }
+
+
+def _attribution(asset):
+    if asset["registered"]:
+        return {"confidence": 1, "status": "Registered", "signals": ["Named in owner registry"]}
+    families = sorted(asset["sources"])
+    confidence = round(min(.98, _logistic(_attribution_features(families), ATTRIBUTION_WEIGHTS)), 3)
+    if asset["historical_only"]:
+        confidence = min(.55, confidence)
+    status = "Corroborated shadow" if confidence >= .76 else "Review ownership"
+    return {"confidence": confidence, "status": status, "signals": families}
+
+
+def _finish_asset(asset):
+    asset["environment"] = classify_environment(asset["name"], asset.pop("environment_tag"))
+    asset["attribution"] = _attribution(asset)
+    asset["sources"] = sorted(asset["sources"])
+    for field in ("registry_exposure", "profile_strength", "fact_strength"):
+        asset.pop(field)
+    asset["components"] = []
+    for product, versions in sorted(asset.pop("component_records").items()):
+        best = sorted(versions.values(), key=lambda row: (-row["strength"], row["data"]["version"]))
+        head = best[0]
+        conflict = any(row["strength"] >= head["strength"] - .15 and row["data"]["version"] for row in best[1:])
+        confidence = min(.98, head["strength"] + .05 * (len(head["evidence"]) > 1))
+        asset["components"].append({
+            **head["data"], "conflict": conflict, "alternatives": [row["data"]["version"] for row in best[1:]],
+            "confidence": round(min(.52, confidence) if conflict else confidence, 2),
+            "evidence": [ref for row in best for ref in row["evidence"]],
+        })
+    for key, output in (("endpoint", "endpoints"), ("dependency", "dependencies"), ("infrastructure", "infrastructure")):
+        asset[output] = [
+            {"id": identity, **record["data"], "confidence": min(.98, record["strength"]), "evidence": record["evidence"]}
+            for identity, record in sorted(asset.pop(key + "_records").items())
+        ]
+    for endpoint in asset["endpoints"]:
+        if endpoint["documented"]:
+            endpoint["basis"] = "Documented and observed" if endpoint["observed"] else "Documented only"
+        else:
+            endpoint["basis"] = "Observed only"
+    asset["evidence"] = sorted(set(asset["evidence"]))
+    return asset
+
+
+def _model_card():
+    expected = [(env, example) for env, examples in MODEL_HOLDOUT.items() for example in examples]
+    hits = sum(classify_environment(example)["label"] == env for env, example in expected)
+    ownership_hits = sum((_logistic(_attribution_features(sources), ATTRIBUTION_WEIGHTS) >= .76) == bool(label) for sources, label in ATTRIBUTION_HOLDOUT)
+    return {
+        "algorithm": "Multinomial Naive Bayes", "training_rows": sum(map(len, LABELED_NAMES.values())),
+        "holdout_rows": len(expected), "holdout_correct": hits,
+        "attribution": {"algorithm": "Logistic regression", "training_rows": len(ATTRIBUTION_TRAINING),
+                        "holdout_rows": len(ATTRIBUTION_HOLDOUT), "holdout_correct": ownership_hits},
+        "dataset": "Synthetic labeled naming and source-family fixtures",
+    }
+
+
+def analyze(batch):
+    if not isinstance(batch, dict) or batch.get("schema") != "atlas/v1":
+        raise EvidenceError("Expected an atlas/v1 evidence batch.")
+    org = text(batch.get("organization"), 100)
+    captured = text(batch.get("captured"), 45)
+    if not org:
+        raise EvidenceError("An organization name is required.")
+    timestamp(captured)
+    scope = valid_scope(batch)
+    evidence = {}
+    assets = {}
+    rejected = 0
+    for index, row in enumerate(rows(batch, "registry", 1000)):
+        name = host(row.get("name"))
+        if not name or not in_scope(name, scope):
+            rejected += 1
+            continue
+        if name in assets:
+            raise EvidenceError("Registry contains duplicate asset names.")
+        ref = f"REG-{index+1:03d}"
+        evidence[ref] = _observation_evidence({**row, "source": "registry"}, ref, captured)
+        assets[name] = _new_asset(name, row, ref)
+    for index, row in enumerate(rows(batch, "observations", 4000)):
+        subject = host(row.get("subject"))
+        if not subject or not in_scope(subject, scope):
+            rejected += 1
+            continue
+        kind, source = row.get("kind"), row.get("source")
+        if not isinstance(kind, str) or kind not in KINDS or not isinstance(source, str) or source not in SIGNAL_TYPES or not isinstance(row.get("data"), dict):
+            raise EvidenceError(f"Observation {index+1} has an invalid kind, source, or data object.")
+        ref = f"OBS-{index+1:03d}"
+        evidence[ref] = _observation_evidence(row, ref, captured)
+        asset = assets.setdefault(subject, _new_asset(subject))
+        asset["sources"].add(row["source"])
+        asset["historical_only"] &= row["source"] == "historical_dns"
+        asset["evidence"].append(ref)
+        _store_observation(asset, row, ref)
+    _import_boms(batch, assets, scope, evidence, captured)
+    return _analyze_finished(batch, org, captured, scope, rejected, assets, evidence)
+
+
+def _import_boms(batch, assets, scope, evidence, captured):
+    for index, entry in enumerate(rows(batch, "boms", 15)):
+        name = host(entry.get("asset"))
+        if not name or not in_scope(name, scope):
+            raise EvidenceError("An SBOM must be assigned to an in-scope asset.")
+        bom = entry.get("document")
+        if not isinstance(bom, dict) or bom.get("bomFormat") != "CycloneDX":
+            raise EvidenceError("Expected a CycloneDX JSON SBOM.")
+        components = rows(bom, "components", 300)
+        asset = assets.setdefault(name, _new_asset(name))
+        asset["sources"].add("sbom")
+        asset["historical_only"] = False
+        ref = f"BOM-{index+1:03d}"
+        asset["evidence"].append(ref)
+        evidence[ref] = _observation_evidence({
+            "source": "sbom", "kind": "component",
+            "evidence": f"CycloneDX {text(bom.get('specVersion'), 12) or 'JSON'} inventory, {len(components)} components",
+        }, ref, captured)
+        for component in components:
+            package = package_url_key(component.get("purl"))
+            if not package:
+                group = text(component.get("group"), 40) or "sbom"
+                package = f"{group}/{text(component.get('name'), 49)}"
+            _add_component(asset, {"product": package, "version": component.get("version"), "category": "Open source"}, ref, .9)
+            if product_key(package):
+                _keep_observation(asset["dependency_records"], package + "|Open-source package", {
+                    "vendor": package, "category": "Open-source component", "relation": "Open-source package",
+                    "criticality": 3,
+                }, ref, .90)
+
+
+def _advisories(batch, evidence, captured):
+    result = []
+    keys = set()
+    for index, row in enumerate(rows(batch, "advisories", 650)):
+        identifier = text(row.get("id"), 40).upper()
+        product = product_key(row.get("product"))
+        if not re.fullmatch(r"(?:CVE-\d{4}-\d{4,9}|DEMO-[A-Z0-9-]{3,26})", identifier) or not product:
+            raise EvidenceError(f"Advisory {index+1} needs a recognized identifier and product key.")
+        if (identifier, product) in keys:
+            raise EvidenceError("Duplicate advisory records for the same product are ambiguous.")
+        keys.add((identifier, product))
+        conditions = row.get("requires", {})
+        if not isinstance(conditions, dict) or len(conditions) > 20 or any(not product_key(key) or type(value) not in (str, bool) for key, value in conditions.items()):
+            raise EvidenceError(f"Invalid applicability conditions for {identifier}.")
+        ref = f"ADV-{index+1:03d}"
+        evidence[ref] = _observation_evidence({
+            "source": text(row.get("source"), 32) or "advisory",
+            "evidence": text(row.get("evidence"), 230) or f"Imported advisory for {product}",
+            "kind": "advisory",
+        }, ref, captured)
+        result.append({
+            "id": identifier, "product": product, "title": text(row.get("title"), 120) or identifier,
+            "lower": text(row.get("lower"), 32), "upper": text(row.get("upper"), 32),
+            "exact": text(row.get("exact"), 32), "requires": {product_key(k): text(v, 50) if isinstance(v, str) else v for k, v in conditions.items()},
+            "cvss": score(row.get("cvss"), 0, 10), "epss": score(row.get("epss")),
+            "kev": row.get("kev") if type(row.get("kev")) is bool else None,
+            "score_date": valid_date(row.get("score_date")),
+            "action": text(row.get("action"), 185) or "Check the vendor advisory and validate the recommended update.",
+            "evidence": [ref],
+        })
+    return result
+
+
+def _applicability(asset, component, advisory):
+    seen = normalized_version(component["version"])
+    exact, lower, upper = (normalized_version(advisory[k]) for k in ("exact", "lower", "upper"))
+    invalid_bounds = any(advisory[k] and value is None for k, value in (("exact", exact), ("lower", lower), ("upper", upper))) or (lower is not None and upper is not None and lower >= upper)
+    if component["conflict"]:
+        return "Needs review", "Inventory sources report conflicting versions."
+    if seen is None or invalid_bounds or not any((exact, lower, upper)):
+        return "Needs review", "Version or advisory range requires vendor-specific interpretation."
+    if (exact and seen != exact) or (lower and seen < lower) or (upper and seen >= upper):
+        return "Not applicable", "Observed version falls outside the recorded affected range."
+    missing = []
+    for fact, expected in advisory["requires"].items():
+        if fact not in asset["facts"]:
+            missing.append(fact)
+        elif asset["facts"][fact] != expected:
+            return "Not applicable", f"Required applicability condition {fact} is explicitly absent."
+    if missing:
+        return "Needs review", "Missing context for " + ", ".join(missing) + "."
+    if component["confidence"] < .72:
+        return "Needs review", "Version evidence is below the corroboration threshold."
+    return "Applicable", "Product, version bounds, and recorded preconditions agree."
+
+
+def _priority(asset, component, advisory, verdict):
+    if verdict == "Not applicable":
+        return 0, {}
+    parts = {
+        "Severity": 28 * (advisory["cvss"] if advisory["cvss"] is not None else 5) / 10,
+        "EPSS / KEV": 20 * max(advisory["epss"] if advisory["epss"] is not None else .15, float(advisory["kev"] is True)),
+        "Exposure": {"Public": 18, "Partner": 11, "Private": 4}.get(asset["exposure"], 7),
+        "Business criticality": 24 * asset["criticality"] / 5,
+        "Evidence confidence": 10 * min(asset["attribution"]["confidence"], component["confidence"]),
+    }
+    total = sum(parts.values()) * (.71 if verdict == "Needs review" else 1)
+    return round(total), {label: round(points, 1) for label, points in parts.items()}
+
+
+def _analyze_finished(batch, org, captured, scope, rejected, assets, evidence):
+    asset_list = [_finish_asset(asset) for asset in assets.values()]
+    asset_list.sort(key=lambda asset: (-asset["criticality"], asset["id"]))
+    advisories = defaultdict(list)
+    for item in _advisories(batch, evidence, captured):
+        advisories[item["product"]].append(item)
+    findings, endpoints, dependency_edges, infrastructure = [], [], [], []
+    vendors = {}
+    for asset in asset_list:
+        name = asset["id"]
+        for component in asset["components"]:
+            for advisory in advisories[component["product"]]:
+                verdict, rationale = _applicability(asset, component, advisory)
+                priority, breakdown = _priority(asset, component, advisory, verdict)
+                confidence = min(component["confidence"], asset["attribution"]["confidence"]) if verdict != "Needs review" else min(.55, component["confidence"], asset["attribution"]["confidence"])
+                findings.append({
+                    **advisory, "id": f"{name}|{advisory['id']}|{component['product']}", "advisory": advisory["id"],
+                    "asset": name, "version": component["version"], "verdict": verdict, "reason": rationale,
+                    "risk": priority, "factors": breakdown, "confidence": round(confidence, 2),
+                    "evidence": sorted(set(advisory["evidence"] + component["evidence"] + asset["evidence"])),
+                })
+        for item in asset["endpoints"]:
+            endpoints.append({**item, "id": f"{name}|{item['id']}", "asset": name, "environment": asset["environment"]["label"]})
+        for item in asset["infrastructure"]:
+            infrastructure.append({**item, "id": f"{name}|{item['id']}", "asset": name})
+        for dependency in asset["dependencies"]:
+            key = dependency["vendor"].casefold()
+            edge = {**dependency, "id": f"{name}|{dependency['id']}", "vendor_id": key, "asset": name, "business": asset["business"]}
+            dependency_edges.append(edge)
+            vendor = vendors.setdefault(key, {"name": dependency["vendor"], "id": key, "category": dependency["category"], "assets": set(), "impacts": set(), "evidence": set(), "confidence": 0, "risk": 0})
+            vendor["assets"].add(name)
+            vendor["impacts"].add(asset["business"])
+            vendor["evidence"].update(dependency["evidence"])
+            vendor["confidence"] = max(vendor["confidence"], dependency["confidence"])
+            vendor["risk"] = max(vendor["risk"], int(9 * dependency["criticality"] + 6 * asset["criticality"]))
+    findings.sort(key=lambda item: (-item["risk"], item["id"]))
+    third_parties = []
+    for vendor in vendors.values():
+        for key in ("assets", "impacts", "evidence"):
+            vendor[key] = sorted(vendor[key])
+        vendor["risk"] = min(100, vendor["risk"] + 7 * (len(vendor["assets"]) - 1))
+        third_parties.append(vendor)
+    third_parties.sort(key=lambda item: (-item["risk"], item["name"]))
+    return {
+        "label": text(batch.get("label"), 80) or "Evidence snapshot",
+        "organization": org, "captured": captured, "scope": scope, "demo": batch.get("demo") is True,
+        "completeness": "full" if batch.get("completeness") == "full" else "partial", "excluded": rejected,
+        "assets": asset_list, "endpoints": endpoints, "infrastructure": infrastructure, "findings": findings,
+        "third_parties": third_parties, "dependencies": dependency_edges, "evidence": evidence, "model": _model_card(),
+    }
+
+
+def changes_between(previous, current):
+    if not previous:
+        return []
+    domains = (
+        ("Asset", "assets", ("exposure", "owner", "business", "historical_only")),
+        ("API", "endpoints", ("auth", "basis", "exposure", "version")),
+        ("Infrastructure", "infrastructure", ("value", "ip", "ports", "tls", "expires", "fingerprint")),
+        ("Finding", "findings", ("verdict", "version", "risk", "kev")),
+        ("Dependency", "dependencies", ("criticality", "relation", "business")),
+    )
+    changes = []
+    for kind, key, tracked in domains:
+        old = {row["id"]: row for row in previous[key]}
+        new = {row["id"]: row for row in current[key]}
+        for identity in sorted(new.keys() - old.keys()):
+            record = new[identity]
+            changes.append({"kind": kind, "status": "New", "subject": identity, "detail": "First observed in this snapshot", "evidence": record.get("evidence", [])})
+        for identity in sorted(new.keys() & old.keys()):
+            updated = [field for field in tracked if new[identity].get(field) != old[identity].get(field)]
+            if updated:
+                changes.append({"kind": kind, "status": "Changed", "subject": identity, "detail": ", ".join(updated), "evidence": new[identity].get("evidence", [])})
+        if current["completeness"] == "full":
+            for identity in sorted(old.keys() - new.keys()):
+                changes.append({"kind": kind, "status": "No longer seen", "subject": identity, "detail": "Absent from the newer complete batch", "previous_evidence": old[identity].get("evidence", []), "evidence": []})
+    by_asset = [{(row["id"], component["product"]): component for row in snapshot["assets"] for component in row["components"]} for snapshot in (previous, current)]
+    old, new = by_asset
+    for asset, product in sorted(new.keys()):
+        identity = (asset, product)
+        before, after = old.get(identity), new[identity]
+        if not before or before["version"] != after["version"] or before["conflict"] != after["conflict"]:
+            changes.append({
+                "kind": "Technology", "status": "Changed" if before else "New", "subject": f"{asset}|{product}",
+                "detail": f"{before['version'] or 'Unknown'} → {after['version'] or 'Unknown'}" if before else f"Observed version {after['version'] or 'Unknown'}",
+                "evidence": after["evidence"],
+            })
+    return changes
