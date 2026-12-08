@@ -210,3 +210,6 @@ dialog::backdrop { background: #0e1e18a6; }
   .remove-source { margin-top: 23px; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; scroll-behavior: auto !important; } }
+.supplier-group { padding: 0 1rem 1rem; }
+.supplier-group h2 { margin: .9rem 0 .6rem; font-size: 1rem; }
+.impact-edge.selected { stroke: #f0d480; stroke-width: 3; }
