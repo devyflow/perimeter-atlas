@@ -371,10 +371,11 @@ function facts(values) {
   ).join("") + "</dl>";
 }
 
-function evidenceBlock(refs, registry = current().evidence, label = "Supporting evidence") {
+function evidenceBlock(refs, registry = current().evidence, decisive = []) {
   const records = (refs || []).map(ref => registry[ref]).filter(Boolean);
-  return detailSection(label, records.length ? '<ul class="detail-list">' + records.map(record =>
-    "<li><strong>" + esc(record.summary) + "</strong>" + sub(record.id + " · " + record.source + " · " + record.time) + "</li>"
+  return detailSection("Sources and times", records.length ? '<ul class="detail-list">' + records.map(record =>
+    "<li><strong>" + esc(record.id + " · " + record.source + " · " + record.time) + "</strong>" +
+    (decisive.includes(record.id) ? "" : sub(record.summary)) + "</li>"
   ).join("") + "</ul>" : "<p>No matching evidence in this batch.</p>");
 }
 
@@ -391,13 +392,14 @@ function presentDetails(kind, id) {
   let body = "";
   let evidenceRegistry = snapshot.evidence;
   let refs = item.evidence;
+  const confidence = item.confidence ?? item.attribution?.confidence;
   if (kind === "finding") {
     title = item.title;
     subtitle = item.advisory + " · " + item.asset;
     body = detailSection("Applicability", pill(item.verdict, verdictTone(item.verdict)) + "<p>" + esc(item.reason) + "</p>") +
       detailSection("Observed risk", facts({
         Priority: item.verdict === "Not applicable" ? "Excluded from queue" : item.risk + " / 100",
-        Confidence: pct(item.confidence), "Observed version": item.version || "Unavailable",
+        "Observed version": item.version || "Unavailable",
         CVSS: numeric(item.cvss), EPSS: pct(item.epss), "In KEV": item.kev == null ? "Unavailable" : item.kev ? "Yes" : "No",
         "Enrichment date": item.score_date || "Unavailable",
       })) + (Object.keys(item.factors).length ? detailSection("Priority factors before adjustments", facts(item.factors)) : "") +
@@ -406,7 +408,7 @@ function presentDetails(kind, id) {
     title = item.name;
     subtitle = item.type + " · " + item.business;
     body = detailSection("Attribution", facts({
-      Ownership: item.attribution.status, Confidence: pct(item.attribution.confidence), Owner: item.owner, Exposure: item.exposure,
+      Ownership: item.attribution.status, Owner: item.owner, Exposure: item.exposure,
       "Business criticality": item.criticality + " / 5", "Historical only": item.historical_only ? "Yes" : "No",
     }) + "<p>" + esc(item.attribution.signals.join(", ")) + "</p>" +
       (item.attribution.path ? "<p>" + esc(item.attribution.path.nodes.join(" → ")) + " · " + pct(item.attribution.path.confidence) + "</p>" +
@@ -418,7 +420,7 @@ function presentDetails(kind, id) {
   } else if (kind === "vendor") {
     title = item.name;
     subtitle = item.category;
-    body = detailSection("Dependency impact", facts({Risk: item.risk + " / 100", Confidence: pct(item.confidence), "Linked assets": item.assets.length}) +
+    body = detailSection("Dependency impact", facts({Risk: item.risk + " / 100", "Linked assets": item.assets.length}) +
       "<p>" + esc(item.impacts.join(", ")) + "</p>") +
       detailSection("Evidence-backed relationships", itemLinks(snapshot.dependencies.filter(row => row.vendor_id === item.id),
         row => nodeButton(snapshot.attack_paths ? "path" : "asset", snapshot.attack_paths ? row.id : row.asset, row.asset) + sub(row.relation + " · " + row.business)));
@@ -435,17 +437,17 @@ function presentDetails(kind, id) {
     body = detailSection("Route facts", facts({
       Version: item.version, Authentication: item.auth, Exposure: item.exposure, Environment: item.environment,
       "Evidence basis": item.basis || "Imported record",
-      Documentation: item.documented ? item.documentation || "Documented" : "Undocumented", Confidence: pct(item.confidence),
+      Documentation: item.documented ? item.documentation || "Documented" : "Undocumented",
     }));
   } else if (kind === "infra") {
     title = item.kind === "dns" ? item.type + " record" : item.kind === "certificate" ? "Certificate observation" : "Infrastructure observation";
     subtitle = item.asset;
     const fields = Object.fromEntries(["value", "ip", "asn", "cloud", "ports", "tls", "cdn", "waf", "provider", "issuer", "expires", "fingerprint", "record_id"].filter(key => item[key]).map(key => [key.toUpperCase(), item[key]]));
-    body = detailSection("Imported observation", facts({...fields, Confidence: pct(item.confidence)}));
+    body = detailSection("Imported observation", facts(fields));
   } else if (kind === "tech") {
     title = item.product;
     subtitle = item.category + " · " + item.asset;
-    body = detailSection("Version evidence", facts({Version: item.version || "Unverified", Confidence: pct(item.confidence), "Conflicting observations": item.conflict ? item.alternatives.join(", ") : "None reported"}));
+    body = detailSection("Version evidence", facts({Version: item.version || "Unverified", Qualifier: item.qualifier || "—", "Conflicting observations": item.conflict ? item.alternatives.join(", ") : "None reported"}));
     const findings = snapshot.findings.filter(row => row.asset === item.asset && row.product === item.product);
     if (findings.length) body += detailSection("Advisory assessments", itemLinks(findings, row => nodeButton("finding", row.id, row.advisory) + sub(row.verdict)));
   } else if (kind === "change") {
@@ -461,8 +463,13 @@ function presentDetails(kind, id) {
   $("detail-title").textContent = title;
   $("detail-subtitle").textContent = subtitle;
   const decisive = item.decisive_evidence || [];
-  $("detail-body").innerHTML = (decisive.length ? evidenceBlock(decisive, evidenceRegistry, "Decisive evidence") : "") +
-    body + evidenceBlock(refs?.filter(ref => !decisive.includes(ref)), evidenceRegistry);
+  const allRefs = [...new Set([...decisive, ...(refs || [])])];
+  const decisiveRecords = decisive.map(ref => evidenceRegistry[ref]).filter(Boolean);
+  $("detail-body").innerHTML = (kind === "change" ? "" :
+    detailSection("Decisive evidence", decisiveRecords.length ? itemLinks(decisiveRecords, record => esc(record.summary) + sub(record.id)) :
+      "<p>Decisive references are unavailable in this snapshot.</p>") +
+    detailSection("Confidence", '<p class="drawer-confidence">' + pct(confidence) + "</p>")) +
+    evidenceBlock(allRefs, evidenceRegistry, decisive) + body;
   if (!details.open) {
     focusReturn = document.activeElement;
     details.showModal();

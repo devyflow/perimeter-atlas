@@ -146,6 +146,7 @@ class EvidenceIntakeTests(unittest.TestCase):
         self.assertEqual("Documented and observed", endpoint["basis"])
         self.assertEqual("Partner", endpoint["exposure"])
         self.assertEqual("Service identity", endpoint["auth"])
+        self.assertEqual(["OBS-002"], endpoint["decisive_evidence"])
 
     def test_all_sources_validate_before_any_projected_batch_can_be_accepted(self):
         status, result = self.post("/api/intake/preview", {

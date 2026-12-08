@@ -219,13 +219,14 @@ def in_scope(name, scope):
 
 def _keep_observation(records, key, data, reference, reliability):
     if key not in records:
-        records[key] = {"data": data, "strength": reliability, "evidence": [reference]}
+        records[key] = {"data": data, "strength": reliability, "evidence": [reference], "primary_ref": reference}
     else:
         entry = records[key]
         entry["evidence"].append(reference)
         if reliability > entry["strength"]:
             entry["data"] = {**entry["data"], **data}
             entry["strength"] = reliability
+            entry["primary_ref"] = reference
 
 
 def _add_component(asset, row, ref, weight):
@@ -380,6 +381,9 @@ def _finish_asset(asset, evidence, ownership_path=None):
         env_refs += [row["evidence"] for row in context.values()]
     asset["environment"]["evidence"] = list(dict.fromkeys(env_refs))
     asset["attribution"] = _attribution(asset, ownership_path)
+    asset["decisive_evidence"] = list(dict.fromkeys(
+        asset["exposure_evidence"] + asset["attribution"]["evidence"] + asset["environment"]["evidence"]
+    ))[:12]
     asset["sources"] = sorted(asset["sources"])
     for field in ("registry_exposure", "profile_strength"):
         asset.pop(field)
@@ -398,7 +402,7 @@ def _finish_asset(asset, evidence, ownership_path=None):
     for key, output in (("endpoint", "endpoints"), ("dependency", "dependencies"), ("infrastructure", "infrastructure")):
         asset[output] = [
             {"id": identity, **record["data"], "confidence": round(_source_confidence(record["evidence"], evidence), 3),
-             "evidence": record["evidence"]}
+             "evidence": record["evidence"], "decisive_evidence": [record["primary_ref"]]}
             for identity, record in sorted(asset.pop(key + "_records").items())
         ]
     for endpoint in asset["endpoints"]:
