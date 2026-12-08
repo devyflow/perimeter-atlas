@@ -53,6 +53,15 @@ PRERELEASE = re.compile(r"(?:^|[^a-z])(?:alpha|beta|rc)(?:\d|[^a-z]|$)", re.I)
 DISTRO = re.compile(r"ubuntu|debian|centos|red[ -]?hat|rhel|fedora|alpine|suse|amzn", re.I)
 LABEL = re.compile(r"[a-z0-9]+")
 COMPONENT = re.compile(r"[a-z0-9][a-z0-9._/@-]{0,100}", re.I)
+PRODUCT_ALIASES = {
+    "apache": "apache-http-server", "httpd": "apache-http-server",
+    "apache/http_server": "apache-http-server", "generic/apache/http_server": "apache-http-server",
+    "f5/nginx": "nginx", "nginx/nginx": "nginx", "generic/nginx/nginx": "nginx",
+    "openbsd/openssh": "openssh", "generic/openbsd/openssh": "openssh",
+    "openssl/openssl": "openssl", "generic/openssl/openssl": "openssl",
+    "expressjs/express": "npm/express", "express": "npm/express",
+    "palletsprojects/flask": "pypi/flask",
+}
 
 
 class EvidenceError(ValueError):
@@ -137,6 +146,19 @@ def package_url_key(value):
     if package.rfind("@") > package.rfind("/"):
         package = package.rsplit("@", 1)[0]
     return product_key(package)
+
+
+def canonical_product(value):
+    value = text(value, 220).casefold()
+    if value.startswith("pkg:"):
+        value = package_url_key(value)
+    elif value.startswith("cpe:"):
+        fields = value.split(":")
+        if fields[:2] == ["cpe", "2.3"] and len(fields) >= 5:
+            value = "/".join(fields[3:5])
+        elif fields[:1] == ["cpe"] and len(fields) >= 4 and fields[1] in {"/a", "/o", "/h"}:
+            value = "/".join(fields[2:4])
+    return product_key(PRODUCT_ALIASES.get(value, value))
 
 
 def _environment_terms(names):
@@ -250,7 +272,7 @@ def _keep_observation(records, key, data, reference, reliability):
 
 
 def _add_component(asset, row, ref, weight):
-    product = product_key(row.get("product"))
+    product = canonical_product(row.get("product"))
     if not product:
         return
     version = text(row.get("version"), 64)
@@ -475,7 +497,7 @@ def _advisories(batch, evidence, captured):
     result = {}
     for index, row in enumerate(rows(batch, "advisories", 650)):
         identifier = text(row.get("id"), 40).upper()
-        product = product_key(row.get("product"))
+        product = canonical_product(row.get("product"))
         if not re.fullmatch(r"(?:CVE-\d{4}-\d{4,9}|DEMO-[A-Z0-9-]{3,26})", identifier) or not product:
             raise EvidenceError(f"Advisory {index+1} needs a recognized identifier and product key.")
         conditions = row.get("requires", {})

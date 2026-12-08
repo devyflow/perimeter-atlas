@@ -28,6 +28,13 @@ def advisory(**overrides):
 
 
 class CorrectnessTests(unittest.TestCase):
+    def test_package_urls_and_cpes_resolve_to_the_same_product(self):
+        output = analyze(batch(component("2.4.1", product="pkg:generic/apache/http_server@2.4.1"),
+                               advisories=[advisory(product="cpe:2.3:a:apache:http_server:*:*:*:*:*:*:*:*")]))
+        finding, = output["findings"]
+        self.assertEqual("apache-http-server", finding["product"])
+        self.assertEqual("Applicable", finding["verdict"])
+
     def test_disjoint_ranges_and_duplicate_advisory_rows(self):
         advisories = [
             advisory(ranges=[{"lower": "1", "upper": "2", "upper_inclusive": True}, {"exact": "4.1"}], requires={"legacy": True}),
