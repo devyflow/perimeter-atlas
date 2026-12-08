@@ -28,6 +28,17 @@ def advisory(**overrides):
 
 
 class CorrectnessTests(unittest.TestCase):
+    def test_only_distinct_source_families_increase_confidence(self):
+        banner = component("2.4.1", "http_metadata")
+        for records, confidence, verdict in (
+            ((banner, banner), .70, "Needs review"),
+            ((banner, component("2.4.1", "dns")), .92, "Applicable"),
+        ):
+            with self.subTest(confidence=confidence):
+                output = analyze(batch(*records, advisories=[advisory()]))
+                self.assertEqual(confidence, output["assets"][0]["components"][0]["confidence"])
+                self.assertEqual(verdict, output["findings"][0]["verdict"])
+
     def test_package_urls_and_cpes_resolve_to_the_same_product(self):
         output = analyze(batch(component("2.4.1", product="pkg:generic/apache/http_server@2.4.1"),
                                advisories=[advisory(product="cpe:2.3:a:apache:http_server:*:*:*:*:*:*:*:*")]))

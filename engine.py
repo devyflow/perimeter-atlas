@@ -376,7 +376,12 @@ def _attribution(asset):
     return {"confidence": confidence, "status": status, "signals": families}
 
 
-def _finish_asset(asset):
+def _source_confidence(refs, evidence):
+    families = {evidence[ref]["source"] for ref in refs}
+    return 1 - math.prod(1 - SIGNAL_TYPES[family] for family in sorted(families))
+
+
+def _finish_asset(asset, evidence):
     asset["environment"] = classify_environment(asset["name"], asset.pop("environment_tag"))
     asset["attribution"] = _attribution(asset)
     asset["sources"] = sorted(asset["sources"])
@@ -387,7 +392,7 @@ def _finish_asset(asset):
         best = sorted(versions.values(), key=lambda row: (-row["strength"], not row["data"]["version"], row["data"]["version"]))
         head = best[0]
         conflict = any(row["strength"] >= head["strength"] - .15 and row["data"]["version"] for row in best[1:])
-        confidence = min(.98, head["strength"] + .05 * (len(head["evidence"]) > 1))
+        confidence = _source_confidence(head["evidence"], evidence)
         asset["components"].append({
             **head["data"], "conflict": conflict, "alternatives": [row["data"]["version"] for row in best[1:]],
             "confidence": round(min(.52, confidence) if conflict else confidence, 2),
@@ -396,7 +401,8 @@ def _finish_asset(asset):
         })
     for key, output in (("endpoint", "endpoints"), ("dependency", "dependencies"), ("infrastructure", "infrastructure")):
         asset[output] = [
-            {"id": identity, **record["data"], "confidence": min(.98, record["strength"]), "evidence": record["evidence"]}
+            {"id": identity, **record["data"], "confidence": round(_source_confidence(record["evidence"], evidence), 3),
+             "evidence": record["evidence"]}
             for identity, record in sorted(asset.pop(key + "_records").items())
         ]
     for endpoint in asset["endpoints"]:
@@ -610,7 +616,7 @@ def _priority(asset, component, advisory, verdict):
 
 
 def _analyze_finished(batch, org, captured, scope, rejected, assets, evidence):
-    asset_list = [_finish_asset(asset) for asset in assets.values()]
+    asset_list = [_finish_asset(asset, evidence) for asset in assets.values()]
     asset_list.sort(key=lambda asset: (-asset["criticality"], asset["id"]))
     advisories = defaultdict(list)
     for item in _advisories(batch, evidence, captured):

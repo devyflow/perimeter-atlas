@@ -269,6 +269,7 @@ function methodology(snapshot) {
     model.attribution.training_rows + ' synthetic source-family examples with a ' + model.attribution.holdout_correct + ' of ' +
     model.attribution.holdout_rows + ' holdout result. These fixture checks are separate from production accuracy.</p></section>' +
     '<section class="panel info"><h2>Applicability and prioritization</h2><p>Product, version range, source confidence, and recorded preconditions determine whether an imported advisory applies. Missing or conflicting evidence stays in Needs review.</p>' +
+    '<p>Corroboration uses noisy-OR, 1 − ∏(1 − rᵢ), across distinct source families. Multiple records from the same family count once. Conflicting version evidence caps confidence.</p>' +
     '<p>Priority out of 100 combines severity (28), EPSS or KEV (20), exposure (18), business criticality (24), and confidence (10). Review-only findings have reduced priority. Missing enrichment is displayed as unavailable.</p></section>' +
     '<section class="panel info"><h2>Monitoring</h2><p>' +
     (hosting ? "The hosted workspace compares consecutive snapshots in this browser tab. The local edition supports folder monitoring." : "The local watcher reads incoming JSON from the evidence folder.") +
