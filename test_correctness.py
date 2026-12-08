@@ -28,6 +28,23 @@ def advisory(**overrides):
 
 
 class CorrectnessTests(unittest.TestCase):
+    def test_disjoint_ranges_and_duplicate_advisory_rows(self):
+        advisories = [
+            advisory(ranges=[{"lower": "1", "upper": "2", "upper_inclusive": True}, {"exact": "4.1"}], requires={"legacy": True}),
+            advisory(ranges=[{"lower": "6", "lower_inclusive": False, "upper": "7"}]),
+        ]
+        for version, expected in (("2", "Needs review"), ("3", "Not applicable"), ("4.1", "Needs review"),
+                                  ("6", "Not applicable"), ("6.1", "Applicable"), ("7", "Not applicable")):
+            with self.subTest(version=version):
+                result = analyze(batch(component(version), advisories=advisories))
+                finding, = result["findings"]
+                self.assertEqual(expected, finding["verdict"])
+                self.assertEqual(3, len(finding["ranges"]))
+        finding, = analyze(batch(component("2"), observation("profile", {"facts": {"legacy": True}}), advisories=advisories))["findings"]
+        self.assertEqual("Applicable", finding["verdict"])
+        self.assertIn("ADV-001", finding["decisive_evidence"])
+        self.assertNotIn("ADV-002", finding["decisive_evidence"])
+
     def test_non_global_scope_requires_an_explicit_opt_in(self):
         for address in ("10.1.2.3", "127.0.0.1", "fe80::1", "::1", "224.0.0.1", "203.0.113.10"):
             with self.subTest(address=address):

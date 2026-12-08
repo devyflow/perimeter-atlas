@@ -472,16 +472,12 @@ def _import_boms(batch, assets, scope, evidence, captured):
 
 
 def _advisories(batch, evidence, captured):
-    result = []
-    keys = set()
+    result = {}
     for index, row in enumerate(rows(batch, "advisories", 650)):
         identifier = text(row.get("id"), 40).upper()
         product = product_key(row.get("product"))
         if not re.fullmatch(r"(?:CVE-\d{4}-\d{4,9}|DEMO-[A-Z0-9-]{3,26})", identifier) or not product:
             raise EvidenceError(f"Advisory {index+1} needs a recognized identifier and product key.")
-        if (identifier, product) in keys:
-            raise EvidenceError("Duplicate advisory records for the same product are ambiguous.")
-        keys.add((identifier, product))
         conditions = row.get("requires", {})
         if not isinstance(conditions, dict) or len(conditions) > 20 or any(not product_key(key) or type(value) not in (str, bool) for key, value in conditions.items()):
             raise EvidenceError(f"Invalid applicability conditions for {identifier}.")
@@ -491,34 +487,72 @@ def _advisories(batch, evidence, captured):
             "evidence": text(row.get("evidence"), 230) or f"Imported advisory for {product}",
             "kind": "advisory",
         }, ref, captured)
-        result.append({
-            "id": identifier, "product": product, "title": text(row.get("title"), 120) or identifier,
-            "lower": text(row.get("lower"), 32), "upper": text(row.get("upper"), 32),
-            "exact": text(row.get("exact"), 32), "requires": {product_key(k): _fact_value(v) for k, v in conditions.items()},
-            "cvss": score(row.get("cvss"), 0, 10), "epss": score(row.get("epss")),
-            "kev": row.get("kev") if type(row.get("kev")) is bool else None,
-            "score_date": valid_date(row.get("score_date")),
-            "action": text(row.get("action"), 185) or "Check the vendor advisory and validate the recommended update.",
+        legacy_range = {key: row.get(key, "") for key in ("lower", "upper", "exact")}
+        ranges = rows(row, "ranges", 32) if "ranges" in row else [legacy_range]
+        clause = {
+            "ranges": [{
+                **{key: text(interval.get(key), 64) for key in ("lower", "upper", "exact")},
+                "lower_inclusive": interval.get("lower_inclusive", True),
+                "upper_inclusive": interval.get("upper_inclusive", False),
+            } for interval in ranges],
+            "requires": {product_key(k): _fact_value(v) for k, v in conditions.items()},
             "evidence": [ref],
+        }
+        advisory = result.setdefault((identifier, product), {
+            "id": identifier, "product": product, "title": text(row.get("title"), 120) or identifier,
+            **{key: text(value, 64) for key, value in legacy_range.items()}, "requires": clause["requires"],
+            "clauses": [], "evidence": [], "cvss": None, "epss": None, "kev": None, "score_date": "",
+            "action": text(row.get("action"), 185) or "Check the vendor advisory and validate the recommended update.",
         })
-    return result
+        advisory["clauses"].append(clause)
+        advisory["evidence"].append(ref)
+        for key, maximum in (("cvss", 10), ("epss", 1)):
+            value = score(row.get(key), 0, maximum)
+            if value is not None:
+                advisory[key] = value if advisory[key] is None else max(advisory[key], value)
+        if type(row.get("kev")) is bool:
+            advisory["kev"] = bool(advisory["kev"] or row["kev"])
+        advisory["score_date"] = max(advisory["score_date"], valid_date(row.get("score_date")))
+    return result.values()
+
+
+def _range_match(seen, version, interval):
+    exact, lower, upper = (normalized_version(interval[key]) for key in ("exact", "lower", "upper"))
+    inclusive_lower, inclusive_upper = (interval[key] for key in ("lower_inclusive", "upper_inclusive"))
+    invalid = any(interval[key] and part is None for key, part in (("exact", exact), ("lower", lower), ("upper", upper)))
+    if invalid or not any((exact, lower, upper)) or type(inclusive_lower) is not bool or type(inclusive_upper) is not bool:
+        return None
+    if lower and upper and (lower > upper or (lower == upper and not (inclusive_lower and inclusive_upper))):
+        return None
+    if any(seen == part and _version_parts(interval[key])[1] and version.casefold() != interval[key].casefold()
+           for key, part in (("exact", exact), ("lower", lower), ("upper", upper))):
+        return None
+    return not (exact and seen != exact or lower and (seen < lower or seen == lower and not inclusive_lower)
+                or upper and (seen > upper or seen == upper and not inclusive_upper))
 
 
 def _applicability(asset, component, advisory):
+    outcomes = [_clause_applicability(asset, component, clause) for clause in advisory["clauses"]]
+    verdict, reason, refs = min(outcomes, key=lambda outcome: ("Applicable", "Needs review", "Not applicable").index(outcome[0]))
+    if verdict == "Not applicable":
+        refs = [ref for _, _, evidence in outcomes for ref in evidence]
+    return verdict, reason, refs
+
+
+def _clause_applicability(asset, component, advisory):
     version_refs = component["decisive_evidence"] + advisory["evidence"]
     seen = normalized_version(component["version"])
-    exact, lower, upper = (normalized_version(advisory[k]) for k in ("exact", "lower", "upper"))
-    invalid_bounds = any(advisory[k] and value is None for k, value in (("exact", exact), ("lower", lower), ("upper", upper))) or (lower is not None and upper is not None and lower >= upper)
     if component["conflict"]:
         return "Needs review", "Inventory sources report conflicting versions.", component["evidence"]
     if PRERELEASE.search(component["qualifier"]):
         return "Needs review", "Pre-release version requires vendor-specific interpretation.", component["decisive_evidence"]
     if DISTRO.search(component["qualifier"]):
         return "Needs review", "distro may backport fixes", component["decisive_evidence"]
-    if seen is None or invalid_bounds or not any((exact, lower, upper)):
-        return "Needs review", "Version or advisory range requires vendor-specific interpretation.", version_refs
-    if (exact and seen != exact) or (lower and seen < lower) or (upper and seen >= upper):
-        return "Not applicable", "Observed version falls outside the recorded affected range.", version_refs
+    matches = [_range_match(seen, component["version"], interval) for interval in advisory["ranges"]] if seen is not None else []
+    if True not in matches:
+        if not matches or None in matches:
+            return "Needs review", "Version or advisory range requires vendor-specific interpretation.", version_refs
+        return "Not applicable", "Observed version falls outside the recorded affected ranges.", version_refs
     missing, weak, fact_refs = [], [], []
     for fact, expected in advisory["requires"].items():
         if fact not in asset["facts"]:
@@ -570,6 +604,7 @@ def _analyze_finished(batch, org, captured, scope, rejected, assets, evidence):
                 confidence = min(component["confidence"], asset["attribution"]["confidence"]) if verdict != "Needs review" else min(.55, component["confidence"], asset["attribution"]["confidence"])
                 findings.append({
                     **advisory, "id": f"{name}|{advisory['id']}|{component['product']}", "advisory": advisory["id"],
+                    "ranges": [interval for clause in advisory["clauses"] for interval in clause["ranges"]],
                     "asset": name, "version": component["version"], "verdict": verdict, "reason": rationale,
                     "risk": priority, "factors": breakdown, "confidence": round(confidence, 2),
                     "decisive_evidence": list(dict.fromkeys(decisive)),
