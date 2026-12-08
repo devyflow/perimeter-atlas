@@ -28,6 +28,23 @@ def advisory(**overrides):
 
 
 class CorrectnessTests(unittest.TestCase):
+    def test_ownership_path_cites_registry_and_shared_observations(self):
+        first, second = "retry.example.test", "external.example.test"
+        result = analyze(batch(
+            observation("certificate", {"sans": [ASSET, first, "outside.invalid"]}, "certificate", ASSET),
+            observation("dns", {"type": "CNAME", "value": "gateway.example.invalid"}, "dns", first),
+            observation("dns", {"type": "CNAME", "value": "gateway.example.invalid"}, "dns", second),
+            observation("dns", {"type": "A", "value": "203.0.113.10"}, "dns", "orphan.example.test"),
+        ))
+        by_name = {record["id"]: record for record in result["assets"]}
+        direct = by_name[first]["attribution"]["path"]
+        indirect = by_name[second]["attribution"]["path"]
+        self.assertEqual(["REG-001", "OBS-001"], direct["evidence"])
+        self.assertEqual(("shared certificate SAN", "shared CNAME"), tuple(step["feature"] for step in indirect["steps"]))
+        self.assertGreater(direct["confidence"], indirect["confidence"])
+        self.assertNotIn("path", by_name["orphan.example.test"]["attribution"])
+        self.assertNotIn("outside.invalid", str(result))
+
     def test_supplier_paths_and_component_risk_require_an_explicit_relationship(self):
         linked = observation("dependency", {"vendor": "Hosting SaaS", "relation": "Runs service", "products": ["acme/widget"], "criticality": 1})
         unrelated = observation("dependency", {"vendor": "Analytics SaaS", "relation": "Measures usage", "criticality": 1})

@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parent
 RELEASE_FILES = {
     "atlas.py": "atlas.py",
     "engine.py": "engine.py",
+    "attribution.py": "attribution.py",
     "intake.py": "intake.py",
     "hosting/vercel.json": "vercel.json",
     "hosting/api/evidence.py": "api/evidence.py",

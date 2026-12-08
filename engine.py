@@ -7,6 +7,8 @@ from collections import Counter, defaultdict
 from datetime import date, datetime
 from urllib.parse import unquote
 
+from attribution import ownership_paths
+
 
 ENVIRONMENTS = ("Production", "UAT", "QA", "Development", "Testing", "Sandbox")
 LABELED_NAMES = {
@@ -282,7 +284,7 @@ def _add_component(asset, row, ref, weight):
     _keep_observation(asset["component_records"][product], version, component, ref, weight)
 
 
-def _store_observation(asset, item, ref):
+def _store_observation(asset, item, ref, scope):
     kind = item["kind"]
     data = item["data"]
     weight = SIGNAL_TYPES[item["source"]]
@@ -332,6 +334,12 @@ def _store_observation(asset, item, ref):
             "infrastructure": ("ip", "asn", "cloud", "ports", "tls", "cdn", "waf", "provider"),
         }[kind]
         display = {field: text(str(data[field]), 95) for field in fields if field in data}
+        if kind == "certificate":
+            names = data.get("sans", [])
+            if isinstance(names, list):
+                display["sans"] = sorted({value for name in names[:200] if (value := host(name)) and in_scope(value, scope)})
+                if not display["sans"]:
+                    del display["sans"]
         if display:
             identity = "|".join(display.get(field, "") for field in ("type", "value")) if kind == "dns" else display.get("record_id") or display.get("ip") or display.get("issuer") or "current"
             key = kind + "|" + identity
@@ -371,15 +379,21 @@ def _new_asset(name, registry=None, reference=None):
     }
 
 
-def _attribution(asset):
+def _attribution(asset, path=None):
     if asset["registered"]:
-        return {"confidence": 1, "status": "Registered", "signals": ["Named in owner registry"]}
+        return {"confidence": 1, "status": "Registered", "signals": ["Named in owner registry"], "evidence": asset["evidence"][:1]}
     families = sorted(asset["sources"])
-    confidence = round(min(.98, _logistic(_attribution_features(families), ATTRIBUTION_WEIGHTS)), 3)
+    source_confidence = _logistic(_attribution_features(families), ATTRIBUTION_WEIGHTS)
+    confidence = round(min(.98, max(source_confidence, path["confidence"] if path else 0)), 3)
     if asset["historical_only"]:
         confidence = min(.55, confidence)
     status = "Corroborated shadow" if confidence >= .76 else "Review ownership"
-    return {"confidence": confidence, "status": status, "signals": families}
+    attribution = {"confidence": confidence, "status": status, "signals": families, "evidence": asset["evidence"][:]}
+    if path:
+        attribution["path"] = {**path, "confidence": round(path["confidence"], 3)}
+        if path["confidence"] >= source_confidence:
+            attribution["evidence"] = path["evidence"]
+    return attribution
 
 
 def _source_confidence(refs, evidence):
@@ -387,10 +401,10 @@ def _source_confidence(refs, evidence):
     return 1 - math.prod(1 - SIGNAL_TYPES[family] for family in sorted(families))
 
 
-def _finish_asset(asset, evidence):
+def _finish_asset(asset, evidence, ownership_path=None):
     hostname = asset["name"].rpartition(".")[0] or asset["name"]
     asset["environment"] = classify_environment(hostname, asset.pop("environment_tag"))
-    asset["attribution"] = _attribution(asset)
+    asset["attribution"] = _attribution(asset, ownership_path)
     asset["sources"] = sorted(asset["sources"])
     for field in ("registry_exposure", "profile_strength"):
         asset.pop(field)
@@ -470,7 +484,7 @@ def analyze(batch):
         asset["sources"].add(row["source"])
         asset["historical_only"] &= row["source"] == "historical_dns"
         asset["evidence"].append(ref)
-        _store_observation(asset, row, ref)
+        _store_observation(asset, row, ref, scope)
     _import_boms(batch, assets, scope, evidence, captured)
     return _analyze_finished(batch, org, captured, scope, rejected, assets, evidence)
 
@@ -701,7 +715,9 @@ def _posture_findings(asset, captured):
 
 
 def _analyze_finished(batch, org, captured, scope, rejected, assets, evidence):
-    asset_list = [_finish_asset(asset, evidence) for asset in assets.values()]
+    strengths = {ref: SIGNAL_TYPES.get(record["source"], 0) for ref, record in evidence.items()}
+    paths = ownership_paths(assets, strengths, scope)
+    asset_list = [_finish_asset(asset, evidence, paths.get(asset["id"])) for asset in assets.values()]
     asset_list.sort(key=lambda asset: (-asset["criticality"], asset["id"]))
     advisories = defaultdict(list)
     for item in _advisories(batch, evidence, captured):

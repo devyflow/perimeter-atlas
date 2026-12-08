@@ -127,7 +127,9 @@ def _append_certificates(document, scope, output, counts, seen):
         names = row.get("name_value", "")
         if not isinstance(names, str) or len(names) > 32000:
             raise EvidenceError("Certificate name_value must contain names separated by newlines.")
-        for value in sorted(set(names.split())):
+        values = sorted(set(names.split()))
+        sans = [name for value in values if not value.startswith("*.") and (name := host(value)) and in_scope(name, scope)][:200]
+        for value in values:
             if value.startswith("*."):
                 counts["wildcards"] += 1
                 continue
@@ -148,5 +150,5 @@ def _append_certificates(document, scope, output, counts, seen):
             seen.add(identity)
             output.append({"source": "certificate", "kind": "certificate", "subject": name,
                            "evidence": f"Imported certificate record names {name}. Service reachability is unverified.",
-                           "data": {"issuer": issuer, "expires": expiry, **({"record_id": record} if record else {})}})
+                           "data": {"issuer": issuer, "expires": expiry, "sans": sans, **({"record_id": record} if record else {})}})
             counts["certificates"] += 1
