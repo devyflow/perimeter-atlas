@@ -245,6 +245,10 @@ def _store_observation(asset, item, ref, scope):
     data = item["data"]
     weight = SIGNAL_TYPES[item["source"]]
     if kind == "component":
+        if item["source"] == "http_metadata" and not data.get("qualifier"):
+            distro = re.search(r"\bBanner names ([^;]{1,32}); vendor backports\b", text(item.get("evidence"), 230), re.I)
+            if distro and DISTRO.search(distro[1]):
+                data = {**data, "qualifier": distro[1]}
         _add_component(asset, data, ref, weight)
     elif kind == "endpoint":
         route = text(data.get("path"), 200)
@@ -304,8 +308,13 @@ def _store_observation(asset, item, ref, scope):
             key = kind + "|" + identity
             _keep_observation(asset["infrastructure_records"], key, {"kind": kind, **display}, ref, weight)
     elif kind == "profile":
-        for key in ("page_title", "x_robots_tag"):
-            if value := text(data.get(key), 160):
+        title = text(data.get("page_title"), 160)
+        if not title and item["source"] == "http_metadata":
+            legacy_title = re.fullmatch(r"Responded with HTTP \d{3} to the public internet\. Page title: '(.{1,80})'\.",
+                                        text(item.get("evidence"), 230))
+            title = legacy_title[1] if legacy_title else ""
+        for key, value in (("page_title", title), ("x_robots_tag", text(data.get("x_robots_tag"), 160))):
+            if value:
                 _environment_context(asset, key, value, ref, weight)
         if type(data.get("basic_auth")) is bool:
             _environment_context(asset, "basic_auth", data["basic_auth"], ref, weight)
