@@ -66,7 +66,7 @@ class Snapshots:
             recent = self._list(db, "demo" if demo else "import", 1)
             if recent:
                 last = recent[0]
-                if last["organization"] != output["organization"] or last["scope"] != output["scope"]:
+                if last["organization"] != output["organization"] or any(last["scope"][key] != output["scope"][key] for key in ("roots", "addresses")):
                     raise EvidenceError("This workspace is already bound to a different organization or scope. Use a separate database for a different workspace.")
             cursor = db.execute(
                 "INSERT OR IGNORE INTO snapshots VALUES (?, ?, ?, ?)",

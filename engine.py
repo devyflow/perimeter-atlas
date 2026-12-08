@@ -214,17 +214,24 @@ def valid_scope(batch):
     roots = [host(value) for value in roots]
     if any(not value or ":" in value or re.fullmatch(r"[\d.]+", value) for value in roots):
         raise EvidenceError("Every scope root must be an exact domain name.")
+    allow_private = scope.get("allow_private", False)
+    if type(allow_private) is not bool:
+        raise EvidenceError("allow_private must be a boolean.")
     allowed_addresses = []
     for address in addresses:
         try:
             if not isinstance(address, str):
                 raise ValueError
-            allowed_addresses.append(str(ipaddress.ip_address(address)))
+            parsed = ipaddress.ip_address(address)
         except (TypeError, ValueError) as error:
             raise EvidenceError("Scope addresses must be exact IP addresses.") from error
+        non_global = not parsed.is_global or parsed.is_multicast or parsed.is_reserved or getattr(parsed, "is_site_local", False)
+        if not allow_private and non_global:
+            raise EvidenceError("Non-global scope addresses require allow_private: true.")
+        allowed_addresses.append(str(parsed))
     if not roots and not allowed_addresses:
         raise EvidenceError("At least one authorized domain root or IP address is required.")
-    return {"roots": sorted(set(roots)), "addresses": sorted(set(allowed_addresses))}
+    return {"roots": sorted(set(roots)), "addresses": sorted(set(allowed_addresses)), **({"allow_private": True} if allow_private else {})}
 
 
 def in_scope(name, scope):

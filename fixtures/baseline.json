@@ -4,6 +4,7 @@
   "captured": "2026-12-06T04:30:00Z",
   "organization": "Northstar Commerce",
   "scope": {
+    "allow_private": true,
     "roots": [
       "northstar.test",
       "northstar-legacy.test"

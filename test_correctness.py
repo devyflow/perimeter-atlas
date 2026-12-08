@@ -1,6 +1,6 @@
 import unittest
 
-from engine import analyze, normalized_version
+from engine import EvidenceError, analyze, normalized_version, valid_scope
 
 
 ASSET = "app.example.test"
@@ -28,6 +28,17 @@ def advisory(**overrides):
 
 
 class CorrectnessTests(unittest.TestCase):
+    def test_non_global_scope_requires_an_explicit_opt_in(self):
+        for address in ("10.1.2.3", "127.0.0.1", "fe80::1", "::1", "224.0.0.1", "203.0.113.10"):
+            with self.subTest(address=address):
+                requested = {"addresses": [address]}
+                with self.assertRaisesRegex(EvidenceError, "Non-global"):
+                    valid_scope({"scope": requested})
+                scope = valid_scope({"scope": {**requested, "allow_private": True}})
+                self.assertEqual([address], scope["addresses"])
+                self.assertTrue(scope["allow_private"])
+        self.assertEqual(["1.1.1.1"], valid_scope({"scope": {"addresses": ["1.1.1.1"]}})["addresses"])
+
     def test_facts_normalize_and_only_reliable_mismatches_exclude(self):
         known = advisory(requires={"feature": "ENABLED", "edition": "ENTERPRISE"})
         for source, state, expected in (("cloud", True, "Applicable"), ("http_metadata", "disabled", "Needs review"), ("cloud", "false", "Not applicable")):
