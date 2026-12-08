@@ -337,6 +337,7 @@ def _store_observation(asset, item, ref):
         if value in ("Public", "Partner", "Private") and weight >= asset["profile_strength"] and asset["registry_exposure"] is None:
             asset["exposure"] = value
             asset["profile_strength"] = weight
+            asset["exposure_evidence"] = [ref]
         if isinstance(data.get("facts"), dict):
             for key, value in data["facts"].items():
                 key = product_key(key)
@@ -357,6 +358,7 @@ def _new_asset(name, registry=None, reference=None):
         "criticality": score(record.get("criticality"), 1, 5, 2),
         "exposure": visibility if visibility in ("Public", "Partner", "Private") else "Unknown",
         "registry_exposure": visibility if visibility in ("Public", "Partner", "Private") else None,
+        "exposure_evidence": [reference] if reference and visibility in ("Public", "Partner", "Private") else [],
         "profile_strength": 0, "environment_tag": record.get("environment"),
         "fact_strength": {}, "fact_evidence": {}, "facts": {},
         "component_records": {}, "endpoint_records": {}, "dependency_records": {}, "infrastructure_records": {},
@@ -382,7 +384,8 @@ def _source_confidence(refs, evidence):
 
 
 def _finish_asset(asset, evidence):
-    asset["environment"] = classify_environment(asset["name"], asset.pop("environment_tag"))
+    hostname = asset["name"].rpartition(".")[0] or asset["name"]
+    asset["environment"] = classify_environment(hostname, asset.pop("environment_tag"))
     asset["attribution"] = _attribution(asset)
     asset["sources"] = sorted(asset["sources"])
     for field in ("registry_exposure", "profile_strength"):
@@ -612,7 +615,85 @@ def _priority(asset, component, advisory, verdict):
         "Evidence confidence": 10 * min(asset["attribution"]["confidence"], component["confidence"]),
     }
     total = sum(parts.values()) * (.71 if verdict == "Needs review" else 1)
+    if verdict == "Applicable" and advisory["kev"] is True and asset["exposure"] == "Public":
+        total = max(90, total)
     return round(total), {label: round(points, 1) for label, points in parts.items()}
+
+
+def _auth_state(value):
+    value = value.casefold().strip()
+    if value in {"none", "no auth", "no authentication", "unauthenticated", "anonymous", "public / none"}:
+        return "none"
+    if value in {"unknown", "unspecified", "unverified", "not recorded"}:
+        return "unknown"
+    return "declared"
+
+
+def _posture_findings(asset, captured):
+    name = asset["id"]
+    attribution = asset["attribution"]["confidence"]
+    public = asset["exposure"] == "Public"
+    environment = asset["environment"]
+    exposure_refs = asset["exposure_evidence"]
+    results = []
+
+    def add(code, title, reason, action, severity, confidence, refs, key="", verdict="Applicable", exposure=None):
+        refs = list(dict.fromkeys(refs))
+        if not refs:
+            return
+        advisory = {"cvss": None, "epss": 0, "kev": None}
+        details = {**advisory, "cvss": severity}
+        target = asset if exposure is None else {**asset, "exposure": exposure}
+        risk, factors = _priority(target, {"confidence": confidence}, details, verdict)
+        results.append({
+            **advisory, "id": f"{name}|{code}|{key}", "advisory": code, "kind": "posture",
+            "title": title, "asset": name, "product": "", "version": "",
+            "verdict": verdict, "reason": reason, "action": action,
+            "risk": risk, "factors": factors, "confidence": round(confidence, 3),
+            "decisive_evidence": refs, "evidence": refs,
+        })
+
+    if public and environment["label"] in ENVIRONMENTS[1:]:
+        add("POSTURE-NONPROD", "Public non-production asset",
+            f"Public exposure is recorded and the asset is classified as {environment['label']}.",
+            "Verify the business need and restrict access to the intended audience.",
+            7, environment["confidence"], exposure_refs + environment.get("evidence", asset["evidence"][:1]),
+            verdict="Applicable" if environment["model"] == "registry" else "Needs review")
+    if not asset["registered"] and attribution < .76:
+        add("POSTURE-SHADOW", "Ownership requires review", "Observed evidence has insufficient corroboration for registry ownership.",
+            "Assign an owner and reconcile the asset with the inventory.", 4, attribution, asset["evidence"])
+    if public and re.search(r"\badmin(?:istration|istrative)?\b", asset["type"], re.I):
+        add("POSTURE-ADMIN", "Public administrative interface", "The asset is recorded as an administrative interface with public exposure.",
+            "Restrict administrative access to an approved identity-aware entry point.", 8, attribution, exposure_refs)
+    certificates = [row for row in asset["infrastructure"] if row["kind"] == "certificate" and row.get("expires")]
+    for row in certificates:
+        expiry = valid_date(row["expires"][:10])
+        if not expiry:
+            continue
+        remaining = (date.fromisoformat(expiry) - timestamp(captured).date()).days
+        if remaining <= 30:
+            expired = remaining < 0
+            add("POSTURE-CERTIFICATE", "Recorded certificate expired" if expired else "Certificate expires within 30 days",
+                f"The recorded certificate expires on {expiry}.", "Check the served certificate and confirm renewal.",
+                6 if expired else 4, row["confidence"], row["evidence"], row["id"],
+                verdict="Applicable" if row.get("fingerprint") else "Needs review")
+    for row in asset["infrastructure"]:
+        match = re.fullmatch(r"(?:TLS\s*v?)?1(?:\.(\d+))?", row.get("tls", ""), re.I)
+        if match and int(match[1] or 0) < 2:
+            add("POSTURE-TLS", "Observed TLS below 1.2", f"An imported observation records {row['tls']}.",
+                "Require TLS 1.2 or newer and confirm the service configuration.", 6, row["confidence"], row["evidence"], row["id"])
+    for route in asset["endpoints"]:
+        auth = _auth_state(route["auth"])
+        if route["observed"] and not route["documented"] and auth in {"none", "unknown"}:
+            add("POSTURE-API-AUTH", "Undocumented endpoint with no or unknown authentication",
+                f"{route['method']} {route['path']} is observed without a contract. Authentication is {route['auth'].lower()}.",
+                "Document the route and verify its intended authentication policy.", 7, route["confidence"], route["evidence"], route["id"],
+                verdict="Applicable" if auth == "none" else "Needs review", exposure=route["exposure"])
+        if route["observed"] and route["exposure"] == "Public" and re.search(r"(?:^|/)admin(?:/|$)", route["path"], re.I):
+            add("POSTURE-ADMIN", "Public administrative interface", f"An observation marks {route['path']} as public.",
+                "Restrict administrative access to an approved identity-aware entry point.", 8, route["confidence"],
+                route["evidence"], route["id"], exposure="Public")
+    return results
 
 
 def _analyze_finished(batch, org, captured, scope, rejected, assets, evidence):
@@ -625,6 +706,7 @@ def _analyze_finished(batch, org, captured, scope, rejected, assets, evidence):
     vendors = {}
     for asset in asset_list:
         name = asset["id"]
+        findings.extend(_posture_findings(asset, captured))
         for component in asset["components"]:
             for advisory in advisories[component["product"]]:
                 verdict, rationale, decisive = _applicability(asset, component, advisory)
@@ -635,6 +717,7 @@ def _analyze_finished(batch, org, captured, scope, rejected, assets, evidence):
                     "ranges": [interval for clause in advisory["clauses"] for interval in clause["ranges"]],
                     "asset": name, "version": component["version"], "verdict": verdict, "reason": rationale,
                     "risk": priority, "factors": breakdown, "confidence": round(confidence, 2),
+                    "kind": "advisory", "urgent": advisory["kev"] is True and verdict == "Applicable" and asset["exposure"] == "Public",
                     "decisive_evidence": list(dict.fromkeys(decisive)),
                     "evidence": sorted(set(advisory["evidence"] + component["evidence"] + asset["evidence"])),
                 })
@@ -653,7 +736,7 @@ def _analyze_finished(batch, org, captured, scope, rejected, assets, evidence):
             vendor["evidence"].update(dependency["evidence"])
             vendor["confidence"] = max(vendor["confidence"], dependency["confidence"])
             vendor["risk"] = max(vendor["risk"], int(9 * dependency["criticality"] + 6 * asset["criticality"]))
-    findings.sort(key=lambda item: (-item["risk"], item["id"]))
+    findings.sort(key=lambda item: (not item.get("urgent", False), -item["risk"], item["id"]))
     third_parties = []
     for vendor in vendors.values():
         for key in ("assets", "impacts", "evidence"):

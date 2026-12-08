@@ -28,6 +28,28 @@ def advisory(**overrides):
 
 
 class CorrectnessTests(unittest.TestCase):
+    def test_posture_findings_use_observations_and_snapshot_date(self):
+        published = {"protocol": "REST", "method": "GET", "path": "/admin", "auth": "None", "exposure": "Public"}
+        result = analyze(batch(
+            observation("certificate", {"expires": "2026-12-08", "fingerprint": "demo", "tls": "TLSv1.1"}, "certificate"),
+            observation("endpoint", published, "gateway"),
+            observation("endpoint", {**published, "path": "/admin/contract", "documented": True}, "openapi"),
+            observation("dns", {"type": "A", "value": "203.0.113.10"}, "dns", "unknown.example.test"),
+            registry=[{"name": ASSET, "exposure": "Public", "environment": "QA"}],
+        ))
+        findings = result["findings"]
+        self.assertEqual({"POSTURE-NONPROD", "POSTURE-ADMIN", "POSTURE-CERTIFICATE", "POSTURE-TLS", "POSTURE-API-AUTH", "POSTURE-SHADOW"},
+                         {finding["advisory"] for finding in findings})
+        self.assertFalse(any("/admin/contract" in finding["reason"] for finding in findings))
+        self.assertTrue(all(finding["confidence"] > 0 and finding["decisive_evidence"] and finding["factors"] for finding in findings))
+
+    def test_public_applicable_kev_is_top_tier_even_with_low_criticality(self):
+        result = analyze(batch(component("2.4"), advisories=[advisory(kev=True, cvss=2)],
+                               registry=[{"name": ASSET, "exposure": "Public", "criticality": 1}]))
+        finding = result["findings"][0]
+        self.assertTrue(finding["urgent"])
+        self.assertGreaterEqual(finding["risk"], 90)
+
     def test_only_distinct_source_families_increase_confidence(self):
         banner = component("2.4.1", "http_metadata")
         for records, confidence, verdict in (
