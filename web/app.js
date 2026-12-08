@@ -14,6 +14,7 @@ const sections = {
 };
 const $ = id => document.getElementById(id);
 const content = $("content");
+const snapshotSkeleton = content.innerHTML;
 const details = $("detail");
 const hosting = window.atlasHosting;
 const apiRequest = hosting ? hosting.request : (...args) => fetch(...args);
@@ -93,8 +94,8 @@ async function refresh(force = false) {
   } catch (error) {
     if (run !== epoch) return;
     lastFailed = true;
-    showNotice(error.message + " Confirm the local server is running.", true);
-    content.setAttribute("aria-busy", "false");
+    showNotice(error.message + (hosting ? "" : " Confirm the local server is running."), true);
+    if (!state) draw();
   }
 }
 
@@ -332,6 +333,17 @@ function draw() {
   content.setAttribute("aria-busy", "false");
   if (currentSection === "evidence") {
     intakePage.render();
+    return;
+  }
+  if (!state) {
+    if (lastFailed) {
+      content.innerHTML = '<section class="panel info"><h2>Snapshot unavailable</h2><p>The workspace will retry automatically.</p></section>';
+    } else {
+      $("origin-label").textContent = workspace === "demo" ? "Synthetic demo" : "Imported records";
+      $("page-subtitle").textContent = "Review external exposure, supplier impact, and snapshot changes.";
+      content.setAttribute("aria-busy", "true");
+      content.innerHTML = snapshotSkeleton;
+    }
     return;
   }
   if (!snapshot) {

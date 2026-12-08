@@ -27,7 +27,7 @@
       <header class="toolbar">
         <div class="toolbar-context">
           <span id="organization">Perimeter Atlas</span>
-          <span id="origin-label" class="pill tone-gray">Loading</span>
+          <span id="origin-label" class="pill tone-gray">Synthetic demo</span>
         </div>
         <div class="toolbar-actions">
           <label class="sr-only" for="workspace">Data workspace</label>
@@ -43,13 +43,28 @@
         <section class="page-title">
           <div>
             <h1 id="page-title">External exposure</h1>
-            <p id="page-subtitle">Loading the latest evidence snapshot.</p>
+            <p id="page-subtitle">Review external exposure, supplier impact, and snapshot changes.</p>
           </div>
           <button class="button primary" id="advance" type="button" hidden>Replay next snapshot</button>
         </section>
         <p id="hosted-evidence-disclosure" class="hosted-disclosure" hidden>Use approved exports for hosted analysis. Imports are processed by the hosted service and retained in this browser tab. Use the local edition for confidential evidence.</p>
         <div id="notice" role="status" aria-live="polite" hidden></div>
-        <div id="content" aria-busy="true"></div>
+        <div id="content" aria-busy="true">
+          <div class="snapshot-skeleton" aria-hidden="true">
+            <div class="skeleton-metrics">
+              <span class="skeleton-tile"></span><span class="skeleton-tile"></span>
+              <span class="skeleton-tile"></span><span class="skeleton-tile"></span>
+            </div>
+            <div class="overview-grid">
+              <div class="panel skeleton-panel">
+                <span class="skeleton-line short"></span><span class="skeleton-line"></span><span class="skeleton-map"></span>
+              </div>
+              <div class="panel skeleton-panel">
+                <span class="skeleton-line short"></span><span class="skeleton-line"></span><span class="skeleton-line"></span><span class="skeleton-line"></span>
+              </div>
+            </div>
+          </div>
+        </div>
       </main>
     </div>
   </div>
