@@ -2,13 +2,15 @@
 
 import ipaddress
 import math
+import random
 import re
 from collections import defaultdict
 from datetime import date, datetime
+from functools import lru_cache
 from urllib.parse import unquote
 
 from attribution import ownership_paths
-from environment import ENVIRONMENTS, classify_environment, environment_report
+from environment import ENVIRONMENTS, FOLDS, SEED, classify_environment, environment_report, evaluation_summary
 
 
 SIGNAL_TYPES = {
@@ -18,21 +20,7 @@ SIGNAL_TYPES = {
 }
 DOCUMENT_SOURCES = {"openapi", "graphql", "wsdl"}
 HTTP_METHODS = frozenset(("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "TRACE"))
-ATTRIBUTION_TRAINING = (
-    (("dns", "certificate", "gateway"), 1), (("cloud", "gateway"), 1),
-    (("cloud", "dns"), 1), (("service_inventory", "dns", "certificate"), 1),
-    (("gateway", "certificate"), 1), (("sbom", "cloud"), 1),
-    (("cloud",), 1), (("gateway", "sbom"), 1),
-    (("historical_dns",), 0), (("certificate",), 0), (("dns",), 0),
-    (("http_metadata",), 0), (("dns", "http_metadata"), 0),
-    (("historical_dns", "certificate"), 0), (("historical_dns", "http_metadata"), 0),
-    (("certificate", "http_metadata"), 0),
-)
-ATTRIBUTION_HOLDOUT = (
-    (("dns", "gateway", "certificate", "service_inventory"), 1),
-    (("dns", "cloud", "sbom"), 1), (("gateway", "cloud", "certificate"), 1),
-    (("historical_dns", "dns"), 0), (("historical_dns", "dns", "http_metadata"), 0), (("dns", "certificate"), 0),
-)
+OWNERSHIP_THRESHOLD = .76
 KINDS = {"dns", "certificate", "infrastructure", "component", "endpoint", "dependency", "profile"}
 NAME = re.compile(r"(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9][a-z0-9-]{0,62}$")
 VERSION = re.compile(r"^v?(\d{1,9}(?:\.\d{1,9}){0,4})([a-z(+~_\s-].*)?$", re.I)
@@ -158,8 +146,21 @@ def _logistic(features, weights):
     return 1 / (1 + math.exp(-sum(feature * weight for feature, weight in zip(features, weights))))
 
 
-def _train_attribution():
-    examples = [(_attribution_features(sources), label) for sources, label in ATTRIBUTION_TRAINING]
+def _ownership_examples():
+    rng = random.Random(SEED + 1)
+    odds = {
+        "cloud": (.52, .04), "gateway": (.48, .05), "service_inventory": (.63, .04), "sbom": (.29, .05),
+        "dns": (.72, .65), "certificate": (.60, .50), "http_metadata": (.48, .52), "historical_dns": (.18, .47),
+    }
+    return tuple(
+        (index % FOLDS, label, _attribution_features(family for family, rates in odds.items() if rng.random() < rates[1 - label]))
+        for label in (1, 0)
+        for index in range(110)
+    )
+
+
+def _train_attribution(rows):
+    examples = [(features, label) for _, label, features in rows]
     weights = [0.0] * len(examples[0][0])
     for _ in range(350):
         gradient = [0.0] * len(weights)
@@ -170,7 +171,28 @@ def _train_attribution():
     return tuple(weights)
 
 
-ATTRIBUTION_WEIGHTS = _train_attribution()
+OWNERSHIP_EXAMPLES = _ownership_examples()
+ATTRIBUTION_WEIGHTS = _train_attribution(OWNERSHIP_EXAMPLES)
+
+
+@lru_cache(maxsize=1)
+def _ownership_report():
+    labels = ("Ownership uncertain", "Ownership corroborated")
+    predictions = []
+    for fold in range(FOLDS):
+        weights = _train_attribution(row for row in OWNERSHIP_EXAMPLES if row[0] != fold)
+        for row_fold, label, features in OWNERSHIP_EXAMPLES:
+            if row_fold != fold:
+                continue
+            probability = _logistic(features, weights)
+            corroborated = probability >= OWNERSHIP_THRESHOLD
+            confidence = probability if corroborated else 1 - probability
+            predictions.append((fold, labels[label], labels[corroborated], confidence))
+    return {
+        "algorithm": "Logistic regression", "training_rows": len(OWNERSHIP_EXAMPLES),
+        "seed": SEED + 1, "threshold": OWNERSHIP_THRESHOLD,
+        **evaluation_summary(predictions, labels),
+    }
 
 
 def _observation_evidence(item, ref, captured):
@@ -367,7 +389,7 @@ def _attribution(asset, path=None):
     confidence = round(min(.98, max(source_confidence, path["confidence"] if path else 0)), 3)
     if asset["historical_only"]:
         confidence = min(.55, confidence)
-    status = "Corroborated shadow" if confidence >= .76 else "Review ownership"
+    status = "Corroborated shadow" if confidence >= OWNERSHIP_THRESHOLD else "Review ownership"
     attribution = {"confidence": confidence, "status": status, "signals": families, "evidence": asset["evidence"][:]}
     if path:
         attribution["path"] = {**path, "confidence": round(path["confidence"], 3)}
@@ -424,11 +446,9 @@ def _finish_asset(asset, evidence, ownership_path=None):
 
 
 def _model_card():
-    ownership_hits = sum((_logistic(_attribution_features(sources), ATTRIBUTION_WEIGHTS) >= .76) == bool(label) for sources, label in ATTRIBUTION_HOLDOUT)
     return {
         **environment_report(),
-        "attribution": {"algorithm": "Logistic regression", "training_rows": len(ATTRIBUTION_TRAINING),
-                        "holdout_rows": len(ATTRIBUTION_HOLDOUT), "holdout_correct": ownership_hits},
+        "attribution": _ownership_report(),
         "rules": ["Registry fields override inferred labels.", "Ownership graph link strengths and decay are fixed.", "Scope, applicability and risk use deterministic rules."],
         "learned": ["Environment classification learns token likelihoods.", "Ownership corroboration learns source-family weights."],
     }
@@ -698,7 +718,7 @@ def _posture_findings(asset, captured):
             "Verify the business need and restrict access to the intended audience.",
             7, environment["confidence"], exposure_refs + environment.get("evidence", asset["evidence"][:1]),
             verdict="Applicable" if environment["model"] == "registry" else "Needs review")
-    if not asset["registered"] and attribution < .76:
+    if not asset["registered"] and attribution < OWNERSHIP_THRESHOLD:
         add("POSTURE-SHADOW", "Ownership requires review", "Observed evidence has insufficient corroboration for registry ownership.",
             "Assign an owner and reconcile the asset with the inventory.", 4, attribution, asset["evidence"])
     if public and re.search(r"\badmin(?:istration|istrative)?\b", asset["type"], re.I):

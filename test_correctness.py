@@ -53,6 +53,10 @@ class CorrectnessTests(unittest.TestCase):
         self.assertEqual(model["training_rows"], sum(row["rows"] for row in model["folds"]))
         self.assertEqual(model["training_rows"], sum(sum(row.values()) for row in model["confusion"].values()))
         self.assertEqual(model["training_rows"], sum(row["rows"] for row in model["calibration"]))
+        ownership = model["attribution"]
+        self.assertEqual(5, len(ownership["folds"]))
+        self.assertEqual(220, sum(row["rows"] for row in ownership["calibration"]))
+        self.assertEqual(220, sum(sum(row.values()) for row in ownership["confusion"].values()))
 
     def test_ownership_path_cites_registry_and_shared_observations(self):
         first, second = "retry.example.test", "external.example.test"
