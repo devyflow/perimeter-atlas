@@ -28,6 +28,18 @@ def advisory(**overrides):
 
 
 class CorrectnessTests(unittest.TestCase):
+    def test_facts_normalize_and_only_reliable_mismatches_exclude(self):
+        known = advisory(requires={"feature": "ENABLED", "edition": "ENTERPRISE"})
+        for source, state, expected in (("cloud", True, "Applicable"), ("http_metadata", "disabled", "Needs review"), ("cloud", "false", "Not applicable")):
+            with self.subTest(source=source, state=state):
+                facts = observation("profile", {"facts": {"FEATURE": state, "edition": "enterprise"}}, source)
+                result = analyze(batch(component("2.4.1"), facts, advisories=[known]))
+                finding = result["findings"][0]
+                self.assertEqual(expected, finding["verdict"])
+                self.assertIn("OBS-002", finding["decisive_evidence"])
+                if expected == "Not applicable":
+                    self.assertEqual(["OBS-002", "ADV-001"], finding["decisive_evidence"])
+
     def test_banner_version_core_and_qualifiers(self):
         for banner, core, qualifier in (
             ("2.4.41 (Ubuntu)", (2, 4, 41, 0, 0), "Ubuntu"),

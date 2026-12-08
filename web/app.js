@@ -321,9 +321,9 @@ function facts(values) {
   ).join("") + "</dl>";
 }
 
-function evidenceBlock(refs, registry = current().evidence) {
+function evidenceBlock(refs, registry = current().evidence, label = "Supporting evidence") {
   const records = (refs || []).map(ref => registry[ref]).filter(Boolean);
-  return detailSection("Supporting evidence", records.length ? '<ul class="detail-list">' + records.map(record =>
+  return detailSection(label, records.length ? '<ul class="detail-list">' + records.map(record =>
     "<li><strong>" + esc(record.summary) + "</strong>" + sub(record.id + " · " + record.source + " · " + record.time) + "</li>"
   ).join("") + "</ul>" : "<p>No matching evidence in this batch.</p>");
 }
@@ -400,7 +400,9 @@ function presentDetails(kind, id) {
   }
   $("detail-title").textContent = title;
   $("detail-subtitle").textContent = subtitle;
-  $("detail-body").innerHTML = body + evidenceBlock(refs, evidenceRegistry);
+  const decisive = item.decisive_evidence || [];
+  $("detail-body").innerHTML = (decisive.length ? evidenceBlock(decisive, evidenceRegistry, "Decisive evidence") : "") +
+    body + evidenceBlock(refs?.filter(ref => !decisive.includes(ref)), evidenceRegistry);
   if (!details.open) {
     focusReturn = document.activeElement;
     details.showModal();

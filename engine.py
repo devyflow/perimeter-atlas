@@ -118,6 +118,17 @@ def product_key(value):
     return value if COMPONENT.fullmatch(value) else ""
 
 
+def _fact_value(value):
+    if type(value) is bool:
+        return value
+    value = text(value, 50).casefold()
+    if value in {"true", "enabled"}:
+        return True
+    if value in {"false", "disabled"}:
+        return False
+    return value
+
+
 def package_url_key(value):
     purl = text(value, 220).split("#", 1)[0].split("?", 1)[0]
     if not purl.startswith("pkg:") or "/" not in purl:
@@ -301,8 +312,9 @@ def _store_observation(asset, item, ref):
             for key, value in data["facts"].items():
                 key = product_key(key)
                 if key and type(value) in (str, bool) and weight >= asset["fact_strength"].get(key, 0):
-                    asset["facts"][key] = text(value, 50) if isinstance(value, str) else value
+                    asset["facts"][key] = _fact_value(value)
                     asset["fact_strength"][key] = weight
+                    asset["fact_evidence"][key] = ref
 
 
 def _new_asset(name, registry=None, reference=None):
@@ -317,7 +329,7 @@ def _new_asset(name, registry=None, reference=None):
         "exposure": visibility if visibility in ("Public", "Partner", "Private") else "Unknown",
         "registry_exposure": visibility if visibility in ("Public", "Partner", "Private") else None,
         "profile_strength": 0, "environment_tag": record.get("environment"),
-        "fact_strength": {}, "facts": {},
+        "fact_strength": {}, "fact_evidence": {}, "facts": {},
         "component_records": {}, "endpoint_records": {}, "dependency_records": {}, "infrastructure_records": {},
         "sources": {"registry"} if registry is not None else set(),
         "evidence": [reference] if reference else [], "historical_only": registry is None,
@@ -339,7 +351,7 @@ def _finish_asset(asset):
     asset["environment"] = classify_environment(asset["name"], asset.pop("environment_tag"))
     asset["attribution"] = _attribution(asset)
     asset["sources"] = sorted(asset["sources"])
-    for field in ("registry_exposure", "profile_strength", "fact_strength"):
+    for field in ("registry_exposure", "profile_strength"):
         asset.pop(field)
     asset["components"] = []
     for product, versions in sorted(asset.pop("component_records").items()):
@@ -351,6 +363,7 @@ def _finish_asset(asset):
             **head["data"], "conflict": conflict, "alternatives": [row["data"]["version"] for row in best[1:]],
             "confidence": round(min(.52, confidence) if conflict else confidence, 2),
             "evidence": [ref for row in best for ref in row["evidence"]],
+            "decisive_evidence": head["evidence"],
         })
     for key, output in (("endpoint", "endpoints"), ("dependency", "dependencies"), ("infrastructure", "infrastructure")):
         asset[output] = [
@@ -474,7 +487,7 @@ def _advisories(batch, evidence, captured):
         result.append({
             "id": identifier, "product": product, "title": text(row.get("title"), 120) or identifier,
             "lower": text(row.get("lower"), 32), "upper": text(row.get("upper"), 32),
-            "exact": text(row.get("exact"), 32), "requires": {product_key(k): text(v, 50) if isinstance(v, str) else v for k, v in conditions.items()},
+            "exact": text(row.get("exact"), 32), "requires": {product_key(k): _fact_value(v) for k, v in conditions.items()},
             "cvss": score(row.get("cvss"), 0, 10), "epss": score(row.get("epss")),
             "kev": row.get("kev") if type(row.get("kev")) is bool else None,
             "score_date": valid_date(row.get("score_date")),
@@ -485,30 +498,38 @@ def _advisories(batch, evidence, captured):
 
 
 def _applicability(asset, component, advisory):
+    version_refs = component["decisive_evidence"] + advisory["evidence"]
     seen = normalized_version(component["version"])
     exact, lower, upper = (normalized_version(advisory[k]) for k in ("exact", "lower", "upper"))
     invalid_bounds = any(advisory[k] and value is None for k, value in (("exact", exact), ("lower", lower), ("upper", upper))) or (lower is not None and upper is not None and lower >= upper)
     if component["conflict"]:
-        return "Needs review", "Inventory sources report conflicting versions."
+        return "Needs review", "Inventory sources report conflicting versions.", component["evidence"]
     if PRERELEASE.search(component["qualifier"]):
-        return "Needs review", "Pre-release version requires vendor-specific interpretation."
+        return "Needs review", "Pre-release version requires vendor-specific interpretation.", component["decisive_evidence"]
     if DISTRO.search(component["qualifier"]):
-        return "Needs review", "distro may backport fixes"
+        return "Needs review", "distro may backport fixes", component["decisive_evidence"]
     if seen is None or invalid_bounds or not any((exact, lower, upper)):
-        return "Needs review", "Version or advisory range requires vendor-specific interpretation."
+        return "Needs review", "Version or advisory range requires vendor-specific interpretation.", version_refs
     if (exact and seen != exact) or (lower and seen < lower) or (upper and seen >= upper):
-        return "Not applicable", "Observed version falls outside the recorded affected range."
-    missing = []
+        return "Not applicable", "Observed version falls outside the recorded affected range.", version_refs
+    missing, weak, fact_refs = [], [], []
     for fact, expected in advisory["requires"].items():
         if fact not in asset["facts"]:
             missing.append(fact)
-        elif asset["facts"][fact] != expected:
-            return "Not applicable", f"Required applicability condition {fact} is explicitly absent."
+            continue
+        fact_ref = asset["fact_evidence"][fact]
+        fact_refs.append(fact_ref)
+        if asset["facts"][fact] != expected:
+            if asset["fact_strength"][fact] >= .80:
+                return "Not applicable", f"Required applicability condition {fact} is explicitly absent.", [fact_ref, *advisory["evidence"]]
+            weak.append(fact)
+    if weak:
+        return "Needs review", "Contrary evidence below the reliability threshold for " + ", ".join(weak) + ".", fact_refs + version_refs
     if missing:
-        return "Needs review", "Missing context for " + ", ".join(missing) + "."
+        return "Needs review", "Missing context for " + ", ".join(missing) + ".", version_refs + fact_refs
     if component["confidence"] < .72:
-        return "Needs review", "Version evidence is below the corroboration threshold."
-    return "Applicable", "Product, version bounds, and recorded preconditions agree."
+        return "Needs review", "Version evidence is below the corroboration threshold.", version_refs
+    return "Applicable", "Product, version bounds, and recorded preconditions agree.", version_refs + fact_refs
 
 
 def _priority(asset, component, advisory, verdict):
@@ -537,15 +558,17 @@ def _analyze_finished(batch, org, captured, scope, rejected, assets, evidence):
         name = asset["id"]
         for component in asset["components"]:
             for advisory in advisories[component["product"]]:
-                verdict, rationale = _applicability(asset, component, advisory)
+                verdict, rationale, decisive = _applicability(asset, component, advisory)
                 priority, breakdown = _priority(asset, component, advisory, verdict)
                 confidence = min(component["confidence"], asset["attribution"]["confidence"]) if verdict != "Needs review" else min(.55, component["confidence"], asset["attribution"]["confidence"])
                 findings.append({
                     **advisory, "id": f"{name}|{advisory['id']}|{component['product']}", "advisory": advisory["id"],
                     "asset": name, "version": component["version"], "verdict": verdict, "reason": rationale,
                     "risk": priority, "factors": breakdown, "confidence": round(confidence, 2),
+                    "decisive_evidence": list(dict.fromkeys(decisive)),
                     "evidence": sorted(set(advisory["evidence"] + component["evidence"] + asset["evidence"])),
                 })
+        asset.pop("fact_strength")
         for item in asset["endpoints"]:
             endpoints.append({**item, "id": f"{name}|{item['id']}", "asset": name, "environment": asset["environment"]["label"]})
         for item in asset["infrastructure"]:
