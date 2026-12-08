@@ -28,6 +28,21 @@ def advisory(**overrides):
 
 
 class CorrectnessTests(unittest.TestCase):
+    def test_supplier_paths_and_component_risk_require_an_explicit_relationship(self):
+        linked = observation("dependency", {"vendor": "Hosting SaaS", "relation": "Runs service", "products": ["acme/widget"], "criticality": 1})
+        unrelated = observation("dependency", {"vendor": "Analytics SaaS", "relation": "Measures usage", "criticality": 1})
+        sbom = {"asset": ASSET, "document": {"bomFormat": "CycloneDX", "components": [{"purl": "pkg:npm/example@1", "version": "1"}]}}
+        result = analyze(batch(component("2.4.1"), linked, unrelated, boms=[sbom], advisories=[advisory(kev=True)]))
+        vendors = {row["name"]: row for row in result["third_parties"]}
+        risk = next(row["risk"] for row in result["findings"] if row["urgent"])
+        self.assertEqual(risk, vendors["Hosting SaaS"]["risk"])
+        self.assertEqual(0, vendors["Analytics SaaS"]["component_risk"])
+        self.assertEqual("Open-source components", vendors["npm/example"]["group"])
+        path = next(row for row in result["attack_paths"] if row["vendor"] == "Hosting SaaS")
+        self.assertEqual((ASSET, risk), (path["asset"], path["risk"]))
+        self.assertIn("OBS-002", path["decisive_evidence"])
+        self.assertIn("ADV-001", path["decisive_evidence"])
+
     def test_posture_findings_use_observations_and_snapshot_date(self):
         published = {"protocol": "REST", "method": "GET", "path": "/admin", "auth": "None", "exposure": "Public"}
         result = analyze(batch(

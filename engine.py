@@ -317,9 +317,13 @@ def _store_observation(asset, item, ref):
         vendor = text(data.get("vendor"), 80)
         relation = text(data.get("relation"), 55)
         if vendor and relation:
+            products = data.get("products", [])
+            product_keys = {canonical_product(value) for value in products[:100]} if isinstance(products, list) else set()
+            product_keys.add(canonical_product(data.get("product")))
             _keep_observation(asset["dependency_records"], f"{vendor}|{relation}", {
                 "vendor": vendor, "relation": relation, "category": text(data.get("category"), 60) or "Service",
                 "criticality": score(data.get("criticality"), 1, 5, 3),
+                "products": sorted(product_keys - {""}),
             }, ref, weight)
     elif kind in ("dns", "certificate", "infrastructure"):
         fields = {
@@ -498,7 +502,7 @@ def _import_boms(batch, assets, scope, evidence, captured):
             if product_key(package):
                 _keep_observation(asset["dependency_records"], package + "|Open-source package", {
                     "vendor": package, "category": "Open-source component", "relation": "Open-source package",
-                    "criticality": 3,
+                    "criticality": 3, "products": [canonical_product(package)],
                 }, ref, .90)
 
 
@@ -702,17 +706,18 @@ def _analyze_finished(batch, org, captured, scope, rejected, assets, evidence):
     advisories = defaultdict(list)
     for item in _advisories(batch, evidence, captured):
         advisories[item["product"]].append(item)
-    findings, endpoints, dependency_edges, infrastructure = [], [], [], []
+    findings, endpoints, dependency_edges, infrastructure, impact_paths = [], [], [], [], []
     vendors = {}
     for asset in asset_list:
         name = asset["id"]
+        applicable_components = {}
         findings.extend(_posture_findings(asset, captured))
         for component in asset["components"]:
             for advisory in advisories[component["product"]]:
                 verdict, rationale, decisive = _applicability(asset, component, advisory)
                 priority, breakdown = _priority(asset, component, advisory, verdict)
                 confidence = min(component["confidence"], asset["attribution"]["confidence"]) if verdict != "Needs review" else min(.55, component["confidence"], asset["attribution"]["confidence"])
-                findings.append({
+                finding = {
                     **advisory, "id": f"{name}|{advisory['id']}|{component['product']}", "advisory": advisory["id"],
                     "ranges": [interval for clause in advisory["clauses"] for interval in clause["ranges"]],
                     "asset": name, "version": component["version"], "verdict": verdict, "reason": rationale,
@@ -720,7 +725,10 @@ def _analyze_finished(batch, org, captured, scope, rejected, assets, evidence):
                     "kind": "advisory", "urgent": advisory["kev"] is True and verdict == "Applicable" and asset["exposure"] == "Public",
                     "decisive_evidence": list(dict.fromkeys(decisive)),
                     "evidence": sorted(set(advisory["evidence"] + component["evidence"] + asset["evidence"])),
-                })
+                }
+                findings.append(finding)
+                if verdict == "Applicable" and priority > applicable_components.get(component["product"], {}).get("risk", -1):
+                    applicable_components[component["product"]] = finding
         asset.pop("fact_strength")
         for item in asset["endpoints"]:
             endpoints.append({**item, "id": f"{name}|{item['id']}", "asset": name, "environment": asset["environment"]["label"]})
@@ -728,28 +736,57 @@ def _analyze_finished(batch, org, captured, scope, rejected, assets, evidence):
             infrastructure.append({**item, "id": f"{name}|{item['id']}", "asset": name})
         for dependency in asset["dependencies"]:
             key = dependency["vendor"].casefold()
-            edge = {**dependency, "id": f"{name}|{dependency['id']}", "vendor_id": key, "asset": name, "business": asset["business"]}
+            group = "Open-source components" if dependency["category"] == "Open-source component" else "Vendors / SaaS"
+            component_findings = [applicable_components[product] for product in dependency["products"] if product in applicable_components]
+            component_risk = max((finding["risk"] for finding in component_findings), default=0)
+            edge = {**dependency, "id": f"{name}|{dependency['id']}", "vendor_id": key, "asset": name,
+                    "business": asset["business"], "component_risk": component_risk}
             dependency_edges.append(edge)
-            vendor = vendors.setdefault(key, {"name": dependency["vendor"], "id": key, "category": dependency["category"], "assets": set(), "impacts": set(), "evidence": set(), "confidence": 0, "risk": 0})
+            vendor = vendors.setdefault(key, {
+                "name": dependency["vendor"], "id": key, "category": dependency["category"], "group": group,
+                "assets": set(), "impacts": set(), "evidence": set(), "decisive_evidence": set(),
+                "confidence": 0, "risk": 0, "component_risk": 0,
+            })
+            base_risk = int(9 * dependency["criticality"] + 6 * asset["criticality"])
+            refs = list(dict.fromkeys(
+                dependency["evidence"] + [ref for ref in asset["evidence"] if ref.startswith("REG-")]
+                + [ref for finding in component_findings for ref in finding["decisive_evidence"]]
+            ))
+            impact = (
+                f"A disruption at {dependency['vendor']} could affect {asset['business']} through {name}."
+                if asset["registered"] else
+                f"A disruption at {dependency['vendor']} could affect {name}; its business service is awaiting ownership review."
+            )
+            impact_paths.append({
+                "id": edge["id"], "vendor_id": key, "vendor": dependency["vendor"], "asset": name,
+                "business": asset["business"], "relation": dependency["relation"], "impact": impact,
+                "component_risk": component_risk, "risk": max(base_risk, component_risk),
+                "confidence": min(dependency["confidence"], asset["attribution"]["confidence"]),
+                "evidence": refs, "decisive_evidence": refs,
+            })
             vendor["assets"].add(name)
             vendor["impacts"].add(asset["business"])
-            vendor["evidence"].update(dependency["evidence"])
+            vendor["evidence"].update(refs)
+            vendor["decisive_evidence"].update(dependency["evidence"])
             vendor["confidence"] = max(vendor["confidence"], dependency["confidence"])
-            vendor["risk"] = max(vendor["risk"], int(9 * dependency["criticality"] + 6 * asset["criticality"]))
+            vendor["risk"] = max(vendor["risk"], base_risk)
+            vendor["component_risk"] = max(vendor["component_risk"], component_risk)
     findings.sort(key=lambda item: (not item.get("urgent", False), -item["risk"], item["id"]))
     third_parties = []
     for vendor in vendors.values():
-        for key in ("assets", "impacts", "evidence"):
+        for key in ("assets", "impacts", "evidence", "decisive_evidence"):
             vendor[key] = sorted(vendor[key])
-        vendor["risk"] = min(100, vendor["risk"] + 7 * (len(vendor["assets"]) - 1))
+        vendor["risk"] = max(vendor["component_risk"], min(100, vendor["risk"] + 7 * (len(vendor["assets"]) - 1)))
         third_parties.append(vendor)
     third_parties.sort(key=lambda item: (-item["risk"], item["name"]))
+    impact_paths.sort(key=lambda item: (-item["risk"], item["id"]))
     return {
         "label": text(batch.get("label"), 80) or "Evidence snapshot",
         "organization": org, "captured": captured, "scope": scope, "demo": batch.get("demo") is True,
         "completeness": "full" if batch.get("completeness") == "full" else "partial", "excluded": rejected,
         "assets": asset_list, "endpoints": endpoints, "infrastructure": infrastructure, "findings": findings,
         "third_parties": third_parties, "dependencies": dependency_edges, "evidence": evidence, "model": _model_card(),
+        "attack_paths": impact_paths,
     }
 
 
