@@ -12,6 +12,40 @@ from engine import analyze
 
 
 class EvidenceIntakeTests(unittest.TestCase):
+    def test_swagger_base_path_and_authentication_scheme_types(self):
+        definitions = {"key": {"type": "apiKey"}, "legacy": {"type": "basic"}, "permissions": {"type": "oauth2"}}
+        swagger = {"swagger": "2.0", "basePath": "/v2", "securityDefinitions": definitions,
+                   "security": [{"key": []}, {"legacy": []}, {"permissions": []}], "paths": {"/orders": {"get": {}}}}
+        openapi = {"openapi": "3.1.0", "components": {"securitySchemes": {
+            "http": {"type": "http", "scheme": "bearer"}, "client": {"type": "mutualTLS"}, "basic": {"type": "http", "scheme": "basic"},
+        }}, "paths": {"/health": {"get": {"security": [{"http": [], "client": [], "basic": []}]}}}}
+        status, preview = self.post("/api/intake/preview", {**self.bundle, "sources": [
+            {"kind": "swagger", "asset": "api.northstar.test", "document": swagger},
+            {"kind": "openapi", "asset": "api.northstar.test", "document": openapi},
+        ]})
+        self.assertEqual(200, status)
+        routes = {row["path"]: row for row in analyze(preview["batch"])["endpoints"]}
+        self.assertEqual("API key / HTTP Basic / OAuth2", routes["/v2/orders"]["auth"])
+        self.assertEqual("HTTP Basic / HTTP Bearer / mTLS", routes["/health"]["auth"])
+
+    def test_graphql_and_wsdl_are_scoped_documentation_only(self):
+        wsdl = '<definitions xmlns="http://schemas.xmlsoap.org/wsdl/" xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/"><service><port><soap:address location="https://api.northstar.test/orders"/></port><port><soap:address location="https://external.test/ignored"/></port></service></definitions>'
+        graphql = {"data": {"__schema": {"queryType": {"name": "Query"}, "mutationType": {"name": "Mutation"}}}}
+        sources = [{"kind": "wsdl", "asset": "api.northstar.test", "document": wsdl},
+                   {"kind": "graphql", "asset": "api.northstar.test", "document": graphql}]
+        status, preview = self.post("/api/intake/preview", {**self.bundle, "sources": sources})
+        self.assertEqual(200, status)
+        self.assertEqual(1, preview["counts"]["out_of_scope"])
+        output = analyze(preview["batch"])
+        self.assertEqual({("SOAP", "/orders"), ("GraphQL", "/graphql")},
+                         {(route["protocol"], route["path"]) for route in output["endpoints"]})
+        self.assertTrue(all(route["basis"] == "Documented only" for route in output["endpoints"]))
+        for invalid, reason in (('<!DOCTYPE definitions [<!ENTITY remote "abc">]>' + wsdl, "entities"),
+                                (wsdl + " " * 1_000_000, "1 MB")):
+            status, result = self.post("/api/intake/preview", {**self.bundle, "sources": [{**sources[0], "document": invalid}]})
+            self.assertEqual(422, status)
+            self.assertIn(reason, result["error"])
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)

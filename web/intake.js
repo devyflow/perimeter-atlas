@@ -1,7 +1,9 @@
 "use strict";
 
 function createIntakePage({root, esc, post, onSaved}) {
-  const types = {openapi: "OpenAPI JSON", cyclonedx: "CycloneDX SBOM", certificates: "Certificate export"};
+  const types = {openapi: "OpenAPI / Swagger JSON", graphql: "GraphQL introspection JSON", wsdl: "WSDL XML",
+    cyclonedx: "CycloneDX SBOM", certificates: "Certificate export"};
+  const fileTypes = kind => kind === "wsdl" ? ".wsdl,.xml,application/xml,text/xml" : ".json,application/json";
   const fields = {organization: "", label: "", roots: "", addresses: ""};
   let sequence = 0;
   const blank = () => ({id: ++sequence, kind: "openapi", asset: ""});
@@ -29,8 +31,8 @@ function createIntakePage({root, esc, post, onSaved}) {
       '><label for="asset-' + id + '">Asset hostname or IP</label><input id="asset-' + id +
       '" data-row="' + id + '" placeholder="api.example.org" value="' + esc(row.asset) + '" aria-describedby="asset-' + id +
       '-error"><span class="field-error" id="asset-' + id + '-error" hidden></span></div>' +
-      '<div class="intake-field"><label for="file-' + id + '">JSON file</label><input type="file"' +
-      (row.document ? ' class="uses-sample"' : "") + ' accept=".json,application/json" id="file-' + id +
+      '<div class="intake-field"><label for="file-' + id + '">Export file</label><input type="file"' +
+      (row.document ? ' class="uses-sample"' : "") + ' accept="' + fileTypes(row.kind) + '" id="file-' + id +
       '" data-row="' + id + '" aria-describedby="file-' + id + '-name file-' + id + '-error">' +
       '<span class="sub" id="file-' + id + '-name">' + (name ? esc((row.document ? "Sample attached · " : "") + name) : "Choose or drop a file.") +
       '</span><span class="field-error" id="file-' + id + '-error" hidden></span></div></div>' +
@@ -48,7 +50,7 @@ function createIntakePage({root, esc, post, onSaved}) {
       field("label", "Snapshot name", "Visible in the change timeline.", "Evidence intake") +
       field("roots", "Authorized domain roots", "Separate approved roots with commas.", "example.org") +
       field("addresses", "Additional authorized IPs", "Optional. Separate exact addresses with commas.") +
-      '</div><h3 class="source-title">Evidence files</h3><p class="sub">OpenAPI and SBOM files need an in-scope asset. Certificate records are matched by name.</p>' +
+      '</div><h3 class="source-title">Evidence files</h3><p class="sub">Assign API contracts and SBOMs to an in-scope asset. Certificate records are matched by name.</p>' +
       '<ol class="source-list" id="intake-sources">' + sources.map(rowHTML).join("") + '</ol>' +
       '<div class="intake-actions"><button class="button" id="add-intake-source" type="button">Add another file</button>' +
       '<button class="button primary" id="preview-intake" type="submit">Preview batch</button></div></fieldset></form>' +
@@ -137,6 +139,7 @@ function createIntakePage({root, esc, post, onSaved}) {
       if (target.id.startsWith("kind-")) {
         row.kind = target.value;
         find("assignment-" + row.id).hidden = row.kind === "certificates";
+        find("file-" + row.id).accept = fileTypes(row.kind);
       } else if (target.id.startsWith("asset-")) row.asset = target.value;
       else if (target.id.startsWith("file-") && event.type === "change") {
         row.file = target.files[0];
@@ -181,7 +184,8 @@ function createIntakePage({root, esc, post, onSaved}) {
       issues.push({id: "intake-roots", message: "Enter an authorized domain root or exact IP."});
     }
     for (const row of sources) {
-      if (!row.file && !row.document) issues.push({id: "file-" + row.id, message: "Choose a JSON file for " + types[row.kind] + "."});
+      if (!row.file && !row.document) issues.push({id: "file-" + row.id, message: "Choose a file for " + types[row.kind] + "."});
+      if (row.file?.size > 1_000_000) issues.push({id: "file-" + row.id, message: "Use an export no larger than 1 MB."});
       if (row.kind !== "certificates" && !row.asset.trim()) issues.push({id: "asset-" + row.id, message: "Assign the " + types[row.kind] + " to an in-scope asset."});
     }
     if (sources.reduce((size, row) => size + (row.file?.size || 0), 0) >= 2_000_000) {
@@ -198,7 +202,10 @@ function createIntakePage({root, esc, post, onSaved}) {
       for (const row of sources) {
         let document = row.document;
         if (row.file) {
-          try { document = JSON.parse((await row.file.text()).replace(/^\uFEFF/, "")); }
+          try {
+            const source = (await row.file.text()).replace(/^\uFEFF/, "");
+            document = row.kind === "wsdl" ? source : JSON.parse(source);
+          }
           catch { issues.push({id: "file-" + row.id, message: "Choose a valid JSON export."}); continue; }
         }
         inputs.push({kind: row.kind, asset: row.asset, document});

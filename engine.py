@@ -14,8 +14,9 @@ from environment import ENVIRONMENTS, classify_environment, environment_report
 SIGNAL_TYPES = {
     "registry": 1.00, "cloud": .91, "gateway": .88, "sbom": .90,
     "dns": .73, "certificate": .68, "http_metadata": .70,
-    "service_inventory": .82, "historical_dns": .48, "openapi": .65,
+    "service_inventory": .82, "historical_dns": .48, "openapi": .65, "graphql": .65, "wsdl": .65,
 }
+DOCUMENT_SOURCES = {"openapi", "graphql", "wsdl"}
 HTTP_METHODS = frozenset(("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "TRACE"))
 ATTRIBUTION_TRAINING = (
     (("dns", "certificate", "gateway"), 1), (("cloud", "gateway"), 1),
@@ -258,7 +259,7 @@ def _store_observation(asset, item, ref, scope):
             "method": method, "path": route, "version": text(data.get("version"), 40) or "Unknown",
             "auth": text(data.get("auth"), 65) or "Unknown",
             "documented": data.get("documented") is True,
-            "observed": item["source"] != "openapi",
+            "observed": item["source"] not in DOCUMENT_SOURCES,
             "exposure": text(data.get("exposure"), 30) or "Unknown",
             "documentation": text(data.get("documentation"), 120),
         }
