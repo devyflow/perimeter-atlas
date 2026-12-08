@@ -72,7 +72,7 @@ class Snapshots:
                 "INSERT OR IGNORE INTO snapshots VALUES (?, ?, ?, ?)",
                 (digest, "demo" if demo else "import", timestamp(output["captured"]).isoformat(), payload),
             )
-            return {"id": digest, "created": cursor.rowcount == 1}
+            return {"id": digest, "created": cursor.rowcount == 1, "quarantined": len(output["quarantined"])}
 
     def _list(self, db, origin, limit=80):
         rows = db.execute("SELECT digest, payload FROM snapshots WHERE origin = ? ORDER BY julianday(captured) DESC, rowid DESC LIMIT ?", (origin, limit))
@@ -129,7 +129,7 @@ def watch(folder, store, stop):
                 result = store.add(batch)
                 seen[path] = fingerprint
                 if result["created"]:
-                    print(f"Imported {path.name}", flush=True)
+                    print(f"Imported {path.name} ({result['quarantined']} quarantined observation rows)", flush=True)
             except EvidenceError as error:
                 seen[path] = fingerprint
                 print(f"Skipped {path.name} ({error})", flush=True)

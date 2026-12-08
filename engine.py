@@ -421,6 +421,36 @@ def _model_card():
     }
 
 
+def _observation_error(row):
+    if not isinstance(row, dict):
+        return "Expected an observation object."
+    if not host(row.get("subject")):
+        return "Invalid subject hostname or address."
+    kind, source, data = row.get("kind"), row.get("source"), row.get("data")
+    if not isinstance(kind, str) or kind not in KINDS:
+        return "Unrecognized observation kind."
+    if not isinstance(source, str) or source not in SIGNAL_TYPES:
+        return "Unrecognized source family."
+    if not isinstance(data, dict):
+        return "Observation data must be an object."
+    if row.get("at") is not None:
+        try:
+            timestamp(row["at"])
+        except EvidenceError:
+            return "Invalid observation timestamp."
+    if kind == "endpoint":
+        route = text(data.get("path"), 200)
+        if (not route.startswith("/") or route.startswith("//") or "?" in route or "#" in route
+                or text(data.get("protocol"), 12).upper() not in {"REST", "SOAP", "GRAPHQL"}
+                or text(data.get("method"), 10).upper() not in HTTP_METHODS):
+            return "Invalid endpoint path, protocol, or method."
+    if kind == "component" and not canonical_product(data.get("product")):
+        return "Invalid component product."
+    if kind == "dependency" and (not text(data.get("vendor")) or not text(data.get("relation"))):
+        return "Dependency must name a supplier and a relationship."
+    return ""
+
+
 def analyze(batch):
     if not isinstance(batch, dict) or batch.get("schema") != "atlas/v1":
         raise EvidenceError("Expected an atlas/v1 evidence batch.")
@@ -443,15 +473,20 @@ def analyze(batch):
         ref = f"REG-{index+1:03d}"
         evidence[ref] = _observation_evidence({**row, "source": "registry"}, ref, captured)
         assets[name] = _new_asset(name, row, ref)
-    for index, row in enumerate(rows(batch, "observations", 4000)):
-        subject = host(row.get("subject"))
-        if not subject or not in_scope(subject, scope):
+    observations = batch.get("observations", [])
+    if not isinstance(observations, list) or len(observations) > 4000:
+        raise EvidenceError("observations must be a list of up to 4,000 rows.")
+    quarantined = []
+    for index, row in enumerate(observations, 1):
+        subject = host(row.get("subject")) if isinstance(row, dict) else ""
+        if subject and not in_scope(subject, scope):
             rejected += 1
             continue
-        kind, source = row.get("kind"), row.get("source")
-        if not isinstance(kind, str) or kind not in KINDS or not isinstance(source, str) or source not in SIGNAL_TYPES or not isinstance(row.get("data"), dict):
-            raise EvidenceError(f"Observation {index+1} has an invalid kind, source, or data object.")
-        ref = f"OBS-{index+1:03d}"
+        error = _observation_error(row)
+        if error:
+            quarantined.append({"row": index, "reason": error})
+            continue
+        ref = f"OBS-{index:03d}"
         evidence[ref] = _observation_evidence(row, ref, captured)
         asset = assets.setdefault(subject, _new_asset(subject))
         asset["sources"].add(row["source"])
@@ -459,7 +494,7 @@ def analyze(batch):
         asset["evidence"].append(ref)
         _store_observation(asset, row, ref, scope)
     _import_boms(batch, assets, scope, evidence, captured)
-    return _analyze_finished(batch, org, captured, scope, rejected, assets, evidence)
+    return _analyze_finished(batch, org, captured, scope, rejected, quarantined, assets, evidence)
 
 
 def _import_boms(batch, assets, scope, evidence, captured):
@@ -687,7 +722,7 @@ def _posture_findings(asset, captured):
     return results
 
 
-def _analyze_finished(batch, org, captured, scope, rejected, assets, evidence):
+def _analyze_finished(batch, org, captured, scope, rejected, quarantined, assets, evidence):
     strengths = {ref: SIGNAL_TYPES.get(record["source"], 0) for ref, record in evidence.items()}
     paths = ownership_paths(assets, strengths, scope)
     asset_list = [_finish_asset(asset, evidence, paths.get(asset["id"])) for asset in assets.values()]
@@ -772,7 +807,8 @@ def _analyze_finished(batch, org, captured, scope, rejected, assets, evidence):
     return {
         "label": text(batch.get("label"), 80) or "Evidence snapshot",
         "organization": org, "captured": captured, "scope": scope, "demo": batch.get("demo") is True,
-        "completeness": "full" if batch.get("completeness") == "full" else "partial", "excluded": rejected,
+        "completeness": "full" if batch.get("completeness") == "full" and not quarantined else "partial",
+        "excluded": rejected, "quarantined": quarantined,
         "assets": asset_list, "endpoints": endpoints, "infrastructure": infrastructure, "findings": findings,
         "third_parties": third_parties, "dependencies": dependency_edges, "evidence": evidence, "model": _model_card(),
         "attack_paths": impact_paths,

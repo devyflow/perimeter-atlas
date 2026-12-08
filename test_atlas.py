@@ -84,8 +84,13 @@ class AtlasTests(unittest.TestCase):
         with self.assertRaises(EvidenceError):
             decode_batch(b'{"value":1e309}')
         self.raw["observations"][0]["source"] = []
-        with self.assertRaises(EvidenceError):
-            analyze(self.raw)
+        self.raw["observations"].append(None)
+        output = analyze(self.raw)
+        self.assertEqual([1, len(self.raw["observations"])], [row["row"] for row in output["quarantined"]])
+        self.assertNotIn("OBS-001", output["evidence"])
+        self.assertIn("OBS-002", output["evidence"])
+        self.assertEqual("partial", output["completeness"])
+        self.assertFalse(any(row["status"] == "No longer seen" for row in changes_between(self.current, output)))
 
 
 if __name__ == "__main__":

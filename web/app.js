@@ -51,7 +51,8 @@ function current() {
 function intro(snapshot) {
   if (!snapshot) return ["Import an atlas/v1 evidence batch to start a local workspace.", "No snapshot loaded"];
   const coverage = snapshot.completeness === "partial" ? " · Partial batch" : "";
-  return [snapshot.label + " · " + fmt(snapshot.captured) + coverage, snapshot.demo ? "Synthetic demo" : "Imported records"];
+  const quarantine = snapshot.quarantined?.length ? " · " + snapshot.quarantined.length + " quarantined rows" : "";
+  return [snapshot.label + " · " + fmt(snapshot.captured) + coverage + quarantine, snapshot.demo ? "Synthetic demo" : "Imported records"];
 }
 
 function updateNavigation() {
@@ -297,7 +298,9 @@ function methodology(snapshot) {
   return '<div class="stack"><section class="panel info"><h2>Evidence and ownership</h2>' +
     '<p>Scope comes from authorized domains and addresses in the imported batch. Registry entries have explicit ownership. Other assets receive a source-family evidence score from a local logistic regression model and are flagged for review when evidence is weak.</p>' +
     '<p>Supported inputs include DNS, retained certificate records, infrastructure and gateway exports, version observations, a normalized advisory list, and CycloneDX JSON SBOMs.</p>' +
-    '<p>' + snapshot.excluded + ' out-of-scope record(s) excluded in the latest batch.</p></section>' +
+    '<p>' + snapshot.excluded + ' out-of-scope record(s) excluded in the latest batch.</p>' +
+    (snapshot.quarantined?.length ? '<h3>Quarantined observations</h3>' +
+      table(["Input row", "Reason"], snapshot.quarantined, row => [esc(row.row), esc(row.reason)], "Quarantined observations") : "") + "</section>" +
     (model.learned ? '<section class="panel info"><h2>Learned models and fixed rules</h2><h3>Learned</h3><p>' +
       esc(model.learned.join(" ")) + "</p><h3>Rules</h3><p>" + esc(model.rules.join(" ")) + "</p></section>" : "") +
     evaluation +
