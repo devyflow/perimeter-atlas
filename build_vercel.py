@@ -29,7 +29,7 @@ RELEASE_FILES = {
 def demo_views():
     snapshots = []
     for label in ("baseline", "current", "next"):
-        snapshot = analyze(fixture(label))
+        snapshot = analyze({**fixture(label), "demo": True})
         identifier = hashlib.sha256((snapshot["captured"] + snapshot["label"]).encode()).hexdigest()[:24]
         snapshots.append({"id": identifier, **snapshot})
     result = {}
