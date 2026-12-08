@@ -217,15 +217,16 @@ function overview(snapshot) {
   const summaries = state.timeline.slice(-4).map(record => '<div class="snapshot' + (snapshot.id === record.id ? " current" : "") +
     '"><strong>' + esc(record.label) + "</strong>" + sub(record.assets + " assets · " + record.applicable + " applicable") + "</div>").join("");
   return metrics(snapshot) + '<div class="overview-grid"><section class="panel topology" id="topology">' + graph(snapshot) + "</section>" + queueHtml +
-    '</div><div class="stack"><section class="panel"><div class="panel-top"><div><h2>Changes since the last snapshot</h2><p>' +
+    '</div><div class="stack"><section class="panel"><div class="panel-top"><div><h2>Top changes since last scan</h2><p>' +
     state.changes.length + ' evidence-backed changes</p></div><a class="jump" href="#changes">View timeline</a></div>' +
     changesTable(state.changes.slice(0, 5)) + '<div class="time-rail">' + summaries + "</div></section></div>";
 }
 
 function changesTable(inputs) {
-  return table(["Change", "Observed object", "Details"], inputs, item => {
+  return table(["Change", "Observed object", "Impact"], inputs, item => {
     const id = state.changes.indexOf(item);
-    return [pill(item.status, changeTone(item.status)), nodeButton("change", id, item.kind + " · " + item.subject.replaceAll("|", " / ")), esc(item.detail)];
+    return [pill(item.status, changeTone(item.status)), nodeButton("change", id, item.kind + " · " + item.subject.replaceAll("|", " / ")),
+      (Number.isFinite(item.impact) ? riskGrade(item.impact) : "") + sub(item.impact_reason || item.detail)];
   }, "Snapshot changes");
 }
 
@@ -438,7 +439,8 @@ function presentDetails(kind, id) {
   } else if (kind === "change") {
     title = item.subject.replaceAll("|", " / ");
     subtitle = item.kind + " · " + item.status;
-    body = detailSection("Comparison", "<p>" + esc(item.detail) + "</p>");
+    body = detailSection("Comparison", "<p>" + esc(item.detail) + "</p>" +
+      (item.impact_reason ? facts({Impact: item.impact + " / 100", Reason: item.impact_reason}) : ""));
     if (item.status === "No longer seen" && state.previous) {
       refs = item.previous_evidence;
       evidenceRegistry = state.previous.evidence;

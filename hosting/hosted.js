@@ -5,8 +5,8 @@ window.atlasHosting = (() => {
   const storageKey = "perimeter-atlas-hosted-snapshots-v1";
   const demoKey = "perimeter-atlas-hosted-followup-v1";
   const tracks = [
-    ["Asset", "assets", ["exposure", "owner", "business", "historical_only"]],
-    ["API", "endpoints", ["auth", "basis", "exposure", "version"]],
+    ["Asset", "assets", ["exposure", "owner", "business", "historical_only", "environment"]],
+    ["API", "endpoints", ["auth", "basis", "exposure", "version", "observed"]],
     ["Infrastructure", "infrastructure", ["value", "ip", "ports", "tls", "expires", "fingerprint"]],
     ["Finding", "findings", ["verdict", "version", "risk", "kev"]],
     ["Dependency", "dependencies", ["criticality", "relation", "business"]],
@@ -26,8 +26,29 @@ window.atlasHosting = (() => {
     });
   }
 
-  function makeChange(kind, status, subject, detail, evidence = [], previousEvidence) {
-    return {kind, status, subject, detail, evidence, previous_evidence: previousEvidence};
+  function changeImpact(kind, status, previous, current) {
+    if (status === "No longer seen") return [24, "Absent from the newer complete snapshot"];
+    if (kind === "Finding" && current.kev === true) {
+      if (current.verdict === "Applicable" && (!previous.kev || previous.verdict !== "Applicable")) return [100, "New applicable KEV finding"];
+      if (previous.kev !== true) return [73, "New KEV listing requires verification"];
+    }
+    const nonprod = item => item.exposure === "Public" && ["UAT", "QA", "Development", "Testing", "Sandbox"].includes(item.environment?.label);
+    if (kind === "Asset" && nonprod(current) && !nonprod(previous)) return [94, "New public non-production exposure"];
+    const unauthenticated = item => item.observed !== false &&
+      ["none", "no auth", "no authentication", "unauthenticated", "anonymous", "public / none"].includes(item.auth?.trim().toLowerCase());
+    if (kind === "API" && unauthenticated(current) &&
+        (!unauthenticated(previous) || current.exposure === "Public" && current.exposure !== previous.exposure)) {
+      return [current.exposure === "Public" ? 92 : 76, "New unauthenticated API exposure"];
+    }
+    if (kind === "Infrastructure" && current.kind === "certificate") return [68, "Certificate observation changed"];
+    if (kind === "Technology" || (current.version ?? null) !== (previous.version ?? null)) return [54, "Software or API version changed"];
+    return [35, "Inventory or evidence updated"];
+  }
+
+  function makeChange(kind, status, subject, detail, previous = {}, current = {}) {
+    const [impact, impact_reason] = changeImpact(kind, status, previous, current);
+    return {kind, status, subject, detail, evidence: current.evidence || [], impact, impact_reason,
+      previous_evidence: status === "No longer seen" ? previous.evidence || [] : undefined};
   }
 
   function changes(prior, current) {
@@ -37,18 +58,19 @@ window.atlasHosting = (() => {
       const old = new Map(prior[key].map(row => [row.id, row]));
       const newer = new Map(current[key].map(row => [row.id, row]));
       for (const id of [...newer.keys()].sort()) {
-        if (!old.has(id)) results.push(makeChange(kind, "New", id, "First observed in this snapshot", newer.get(id).evidence));
+        if (!old.has(id)) results.push(makeChange(kind, "New", id, "First observed in this snapshot", {}, newer.get(id)));
       }
       for (const id of [...newer.keys()].sort()) {
         const earlier = old.get(id);
         if (!earlier) continue;
         const current = newer.get(id);
-        const updated = tracked.filter(field => current[field] !== earlier[field]);
-        if (updated.length) results.push(makeChange(kind, "Changed", id, updated.join(", "), current.evidence));
+        const value = (record, field) => field === "environment" ? record.environment?.label : record[field];
+        const updated = tracked.filter(field => value(current, field) !== value(earlier, field));
+        if (updated.length) results.push(makeChange(kind, "Changed", id, updated.join(", "), earlier, current));
       }
       if (current.completeness === "full") {
         for (const id of [...old.keys()].sort()) {
-          if (!newer.has(id)) results.push(makeChange(kind, "No longer seen", id, "Absent from the newer complete batch", [], old.get(id).evidence));
+          if (!newer.has(id)) results.push(makeChange(kind, "No longer seen", id, "Absent from the newer complete batch", old.get(id)));
         }
       }
     }
@@ -60,10 +82,11 @@ window.atlasHosting = (() => {
       const current = newComponents.get(id);
       if (!earlier || earlier.version !== current.version || earlier.conflict !== current.conflict) {
         const detail = earlier ? (earlier.version || "Unknown") + " → " + (current.version || "Unknown") : "Observed version " + (current.version || "Unknown");
-        results.push(makeChange("Technology", earlier ? "Changed" : "New", id, detail, current.evidence));
+        results.push(makeChange("Technology", earlier ? "Changed" : "New", id, detail, earlier || {}, current));
       }
     }
-    return results;
+    const cmp = (left, right) => left < right ? -1 : left > right ? 1 : 0;
+    return results.sort((a, b) => b.impact - a.impact || cmp(a.kind, b.kind) || cmp(a.subject, b.subject));
   }
 
   function importedView() {

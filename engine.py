@@ -815,39 +815,70 @@ def _analyze_finished(batch, org, captured, scope, rejected, quarantined, assets
     }
 
 
+def _change_impact(kind, previous, current, status):
+    if status == "No longer seen":
+        return 24, "Absent from the newer complete snapshot"
+    if kind == "Finding" and current.get("kev") is True:
+        if current["verdict"] == "Applicable" and (not previous.get("kev") or previous.get("verdict") != "Applicable"):
+            return 100, "New applicable KEV finding"
+        if previous.get("kev") is not True:
+            return 73, "New KEV listing requires verification"
+    if kind == "Asset":
+        def public_nonprod(asset):
+            return asset.get("exposure") == "Public" and asset.get("environment", {}).get("label") in ENVIRONMENTS[1:]
+        if public_nonprod(current) and not public_nonprod(previous):
+            return 94, "New public non-production exposure"
+    if kind == "API" and current.get("observed", True) and _auth_state(current["auth"]) == "none":
+        if not previous or not previous.get("observed", True) or _auth_state(previous["auth"]) != "none" or (current["exposure"] == "Public" and previous.get("exposure") != "Public"):
+            return (92 if current["exposure"] == "Public" else 76), "New unauthenticated API exposure"
+    if kind == "Infrastructure" and current.get("kind") == "certificate":
+        return 68, "Certificate observation changed"
+    if kind == "Technology" or current.get("version") != previous.get("version"):
+        return 54, "Software or API version changed"
+    return 35, "Inventory or evidence updated"
+
+
 def changes_between(previous, current):
     if not previous:
         return []
     domains = (
-        ("Asset", "assets", ("exposure", "owner", "business", "historical_only")),
-        ("API", "endpoints", ("auth", "basis", "exposure", "version")),
+        ("Asset", "assets", ("exposure", "owner", "business", "historical_only", "environment")),
+        ("API", "endpoints", ("auth", "basis", "exposure", "version", "observed")),
         ("Infrastructure", "infrastructure", ("value", "ip", "ports", "tls", "expires", "fingerprint")),
         ("Finding", "findings", ("verdict", "version", "risk", "kev")),
         ("Dependency", "dependencies", ("criticality", "relation", "business")),
     )
     changes = []
+
+    def value(record, field):
+        return record.get(field, {}).get("label") if field == "environment" else record.get(field)
+
+    def record_change(kind, status, identity, detail, earlier, latest):
+        impact, reason = _change_impact(kind, earlier, latest, status)
+        change = {"kind": kind, "status": status, "subject": identity, "detail": detail,
+                  "evidence": latest.get("evidence", []), "impact": impact, "impact_reason": reason}
+        if status == "No longer seen":
+            change["previous_evidence"] = earlier.get("evidence", [])
+        changes.append(change)
+
     for kind, key, tracked in domains:
         old = {row["id"]: row for row in previous[key]}
         new = {row["id"]: row for row in current[key]}
         for identity in sorted(new.keys() - old.keys()):
-            record = new[identity]
-            changes.append({"kind": kind, "status": "New", "subject": identity, "detail": "First observed in this snapshot", "evidence": record.get("evidence", [])})
+            record_change(kind, "New", identity, "First observed in this snapshot", {}, new[identity])
         for identity in sorted(new.keys() & old.keys()):
-            updated = [field for field in tracked if new[identity].get(field) != old[identity].get(field)]
+            updated = [field for field in tracked if value(new[identity], field) != value(old[identity], field)]
             if updated:
-                changes.append({"kind": kind, "status": "Changed", "subject": identity, "detail": ", ".join(updated), "evidence": new[identity].get("evidence", [])})
+                record_change(kind, "Changed", identity, ", ".join(updated), old[identity], new[identity])
         if current["completeness"] == "full":
             for identity in sorted(old.keys() - new.keys()):
-                changes.append({"kind": kind, "status": "No longer seen", "subject": identity, "detail": "Absent from the newer complete batch", "previous_evidence": old[identity].get("evidence", []), "evidence": []})
+                record_change(kind, "No longer seen", identity, "Absent from the newer complete batch", old[identity], {})
     by_asset = [{(row["id"], component["product"]): component for row in snapshot["assets"] for component in row["components"]} for snapshot in (previous, current)]
     old, new = by_asset
     for asset, product in sorted(new.keys()):
         identity = (asset, product)
         before, after = old.get(identity), new[identity]
         if not before or before["version"] != after["version"] or before["conflict"] != after["conflict"]:
-            changes.append({
-                "kind": "Technology", "status": "Changed" if before else "New", "subject": f"{asset}|{product}",
-                "detail": f"{before['version'] or 'Unknown'} → {after['version'] or 'Unknown'}" if before else f"Observed version {after['version'] or 'Unknown'}",
-                "evidence": after["evidence"],
-            })
-    return changes
+            detail = f"{before['version'] or 'Unknown'} → {after['version'] or 'Unknown'}" if before else f"Observed version {after['version'] or 'Unknown'}"
+            record_change("Technology", "Changed" if before else "New", f"{asset}|{product}", detail, before or {}, after)
+    return sorted(changes, key=lambda change: (-change["impact"], change["kind"], change["subject"]))

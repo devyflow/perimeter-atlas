@@ -1,6 +1,6 @@
 import unittest
 
-from engine import EvidenceError, analyze, classify_environment, normalized_version, valid_scope
+from engine import EvidenceError, analyze, changes_between, classify_environment, normalized_version, valid_scope
 
 
 ASSET = "app.example.test"
@@ -28,6 +28,17 @@ def advisory(**overrides):
 
 
 class CorrectnessTests(unittest.TestCase):
+    def test_monitor_orders_changes_by_exposure_and_business_impact(self):
+        old = analyze(batch(component("2.0")))
+        endpoint = observation("endpoint", {"protocol": "REST", "path": "/orders", "method": "GET", "auth": "None", "exposure": "Public"}, "gateway")
+        certificate = observation("certificate", {"issuer": "Demo", "expires": "2028-12-07", "fingerprint": "mock"}, "certificate")
+        new = analyze(batch(component("2.4"), endpoint, certificate, advisories=[advisory(kev=True)],
+                            registry=[{"name": ASSET, "exposure": "Public", "environment": "QA"}]))
+        changes = changes_between(old, new)
+        self.assertEqual([100, 94, 92, 68], [row["impact"] for row in changes[:4]])
+        self.assertTrue(any(row["kind"] == "Technology" and row["impact"] == 54 for row in changes))
+        self.assertTrue(all(row["evidence"] and row["impact_reason"] for row in changes))
+
     def test_environment_metadata_abstention_and_cross_validation(self):
         self.assertEqual("UAT", classify_environment("stg12-edge")["label"])
         self.assertEqual("UAT", classify_environment("endpoint", context={"issuer": "(STAGING) Let's Encrypt"})["label"])
