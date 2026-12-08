@@ -584,6 +584,7 @@ async function postEvidence(url, payload) {
 }
 
 async function showImportedEvidence(result) {
+  if (workspace !== "import") state = null;
   workspace = "import";
   $("workspace").value = workspace;
   graphChoice = "";
