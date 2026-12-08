@@ -48,7 +48,9 @@ ATTRIBUTION_HOLDOUT = (
 )
 KINDS = {"dns", "certificate", "infrastructure", "component", "endpoint", "dependency", "profile"}
 NAME = re.compile(r"(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9][a-z0-9-]{0,62}$")
-VERSION = re.compile(r"^v?(\d{1,9}(?:\.\d{1,9}){0,4})$", re.I)
+VERSION = re.compile(r"^v?(\d{1,9}(?:\.\d{1,9}){0,4})([a-z(+~_\s-].*)?$", re.I)
+PRERELEASE = re.compile(r"(?:^|[^a-z])(?:alpha|beta|rc)(?:\d|[^a-z]|$)", re.I)
+DISTRO = re.compile(r"ubuntu|debian|centos|red[ -]?hat|rhel|fedora|alpine|suse|amzn", re.I)
 LABEL = re.compile(r"[a-z0-9]+")
 COMPONENT = re.compile(r"[a-z0-9][a-z0-9._/@-]{0,100}", re.I)
 
@@ -99,12 +101,16 @@ def rows(obj, key, limit):
     return values
 
 
-def normalized_version(value):
-    match = VERSION.fullmatch(text(value, 32))
+def _version_parts(value):
+    match = VERSION.fullmatch(text(value, 64))
     if not match:
-        return None
+        return None, ""
     parts = tuple(int(part) for part in match[1].split("."))
-    return parts + (0,) * (5 - len(parts))
+    return parts + (0,) * (5 - len(parts)), (match[2] or "").strip(" ()")
+
+
+def normalized_version(value):
+    return _version_parts(value)[0]
 
 
 def product_key(value):
@@ -230,7 +236,8 @@ def _add_component(asset, row, ref, weight):
     if not product:
         return
     version = text(row.get("version"), 64)
-    component = {"product": product, "version": version, "category": text(row.get("category"), 36) or "component"}
+    qualifier = _version_parts(version)[1] or text(row.get("qualifier"), 36)
+    component = {"product": product, "version": version, "qualifier": qualifier, "category": text(row.get("category"), 36) or "component"}
     asset["component_records"].setdefault(product, {})
     _keep_observation(asset["component_records"][product], version, component, ref, weight)
 
@@ -483,6 +490,10 @@ def _applicability(asset, component, advisory):
     invalid_bounds = any(advisory[k] and value is None for k, value in (("exact", exact), ("lower", lower), ("upper", upper))) or (lower is not None and upper is not None and lower >= upper)
     if component["conflict"]:
         return "Needs review", "Inventory sources report conflicting versions."
+    if PRERELEASE.search(component["qualifier"]):
+        return "Needs review", "Pre-release version requires vendor-specific interpretation."
+    if DISTRO.search(component["qualifier"]):
+        return "Needs review", "distro may backport fixes"
     if seen is None or invalid_bounds or not any((exact, lower, upper)):
         return "Needs review", "Version or advisory range requires vendor-specific interpretation."
     if (exact and seen != exact) or (lower and seen < lower) or (upper and seen >= upper):

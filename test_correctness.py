@@ -1,6 +1,6 @@
 import unittest
 
-from engine import analyze
+from engine import analyze, normalized_version
 
 
 ASSET = "app.example.test"
@@ -28,6 +28,26 @@ def advisory(**overrides):
 
 
 class CorrectnessTests(unittest.TestCase):
+    def test_banner_version_core_and_qualifiers(self):
+        for banner, core, qualifier in (
+            ("2.4.41 (Ubuntu)", (2, 4, 41, 0, 0), "Ubuntu"),
+            ("8.9p1", (8, 9, 0, 0, 0), "p1"),
+            ("1.1.1k", (1, 1, 1, 0, 0), "k"),
+            ("7.4.3-1ubuntu", (7, 4, 3, 0, 0), "-1ubuntu"),
+        ):
+            with self.subTest(banner=banner):
+                result = analyze(batch(component(banner), advisories=[advisory(upper="10")]))
+                self.assertEqual(core, normalized_version(banner))
+                self.assertEqual(qualifier, result["assets"][0]["components"][0]["qualifier"])
+                finding = result["findings"][0]
+                if "ubuntu" in banner.lower():
+                    self.assertEqual(("Needs review", "distro may backport fixes"), (finding["verdict"], finding["reason"]))
+                else:
+                    self.assertEqual("Applicable", finding["verdict"])
+        for suffix in ("-alpha1", "-beta", "rc2"):
+            result = analyze(batch(component("2.4.41" + suffix), advisories=[advisory()]))
+            self.assertEqual("Needs review", result["findings"][0]["verdict"])
+
     def test_prefers_versioned_evidence_at_equal_strength(self):
         result = analyze(batch(component(""), component("2.4.1")))
         row = result["assets"][0]["components"][0]
