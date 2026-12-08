@@ -11,6 +11,7 @@ const sections = {
   changes: ["Changes", "Snapshot changes", "M3 12a9 9 0 1 1 3 6.7M3 5v7h7m2-5v5l3 2"],
   evidence: ["Evidence intake", "Evidence intake", "M4 4h11l5 5v11H4zM15 4v6h5m-8 7v-6m-3 3 3-3 3 3"],
   method: ["Methodology", "Evidence and scoring", "M4 4h14a2 2 0 0 1 2 2v14H6a2 2 0 0 1-2-2V4zm4 4h8m-8 4h8m-8 4h5"],
+  coverage: ["Coverage", "UC4 coverage", "M3 5h4v4H3zm0 10h4v4H3zm7-8h11m-11 10h11"],
 };
 const $ = id => document.getElementById(id);
 const content = $("content");
@@ -320,6 +321,45 @@ function updateInventory() {
   $("filter-count").textContent = count + (count === 1 ? " result" : " results");
 }
 
+function coverage() {
+  const tasks = [
+    ["External asset discovery and attribution", ["assets", "infrastructure"], ["engine.py", "attribution.py"],
+      "Reconcile approved registry, DNS, certificate and infrastructure records. Follow shared evidence from a registry asset."],
+    ["Environment classification and API inventory", ["assets", "apis", "evidence", "method"], ["environment.py", "intake.py"],
+      "Compare environment tags and model cues. Review observed routes and imported REST, SOAP and GraphQL contracts."],
+    ["Technology detection and vulnerability mapping", ["technology", "findings", "changes"], ["engine.py", "intake.py"],
+      "Review versions, affected ranges, advisory enrichment and the evidence deciding applicability."],
+    ["Third-party discovery and supply-chain impact", ["suppliers", "overview"], ["engine.py", "web/app.js"],
+      "Follow supplier → asset → business service and see risks from explicitly linked components."],
+    ["Risk prioritization and continuous monitoring", ["overview", "findings", "changes"], ["engine.py", "atlas.py", "hosting/hosted.js"],
+      "Review the KEV queue, posture findings, and changes ranked by impact."],
+    ["Centralized dashboard and attack surface graph", ["overview", "assets", "findings"], ["web/app.js", "web/style.css"],
+      "Navigate the graph and inspect decisive evidence, confidence, source and time."],
+  ];
+  const components = [
+    ["Working EASM platform", ["overview", "evidence"], ["atlas.py", "build_vercel.py"]],
+    ["Asset discovery and attribution engine", ["assets", "infrastructure"], ["engine.py", "attribution.py"]],
+    ["Website and API inventory", ["assets", "apis"], ["engine.py", "intake.py"]],
+    ["Environment classification engine", ["assets", "method"], ["environment.py"]],
+    ["Technology and version detection", ["technology"], ["engine.py", "intake.py"]],
+    ["CVE mapping engine", ["findings"], ["engine.py"]],
+    ["Third-party discovery and supply-chain analysis", ["suppliers", "overview"], ["engine.py", "attribution.py"]],
+    ["Risk prioritization engine", ["overview", "findings"], ["engine.py"]],
+    ["Continuous monitoring", ["changes"], ["atlas.py", "engine.py", "hosting/hosted.js"]],
+    ["Centralized dashboard and interactive visualization", ["overview"], ["web/index.html", "web/app.js"]],
+    ["Evidence-backed findings and confidence scoring", ["findings", "method"], ["engine.py", "web/app.js"]],
+  ];
+  const screenLinks = names => names.map(name => '<a class="jump" href="#' + name + '">' + esc(sections[name][0]) + "</a>").join(" · ");
+  const fileLinks = names => names.map(name => '<a class="jump" href="https://github.com/devyflow/perimeter-atlas/blob/main/' +
+    name + '"><code>' + esc(name) + "</code></a>").join(" · ");
+  return '<div class="stack"><section class="panel info"><h2>Six challenge tasks</h2>' +
+    table(["Task", "Demo screens", "Implementation"], tasks, ([title, screens, files, detail]) =>
+      ["<strong>" + esc(title) + "</strong>" + sub(detail), screenLinks(screens), fileLinks(files)], "UC4 challenge tasks") +
+    '</section><section class="panel info"><h2>Platform components</h2>' +
+    table(["Component", "Demo screens", "Implementation"], components, ([title, screens, files]) =>
+      [esc(title), screenLinks(screens), fileLinks(files)], "UC4 platform components") + "</section></div>";
+}
+
 function draw() {
   const snapshot = current();
   const [subtitle, label] = intro(snapshot);
@@ -333,6 +373,11 @@ function draw() {
   content.setAttribute("aria-busy", "false");
   if (currentSection === "evidence") {
     intakePage.render();
+    return;
+  }
+  if (currentSection === "coverage") {
+    $("page-subtitle").textContent = "Find the screen and source file for each Round 2 requirement.";
+    content.innerHTML = coverage();
     return;
   }
   if (!state) {
