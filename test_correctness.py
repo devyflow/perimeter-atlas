@@ -1,6 +1,6 @@
 import unittest
 
-from engine import EvidenceError, analyze, normalized_version, valid_scope
+from engine import EvidenceError, analyze, classify_environment, normalized_version, valid_scope
 
 
 ASSET = "app.example.test"
@@ -28,6 +28,21 @@ def advisory(**overrides):
 
 
 class CorrectnessTests(unittest.TestCase):
+    def test_environment_metadata_abstention_and_cross_validation(self):
+        self.assertEqual("UAT", classify_environment("stg12-edge")["label"])
+        self.assertEqual("UAT", classify_environment("endpoint", context={"issuer": "(STAGING) Let's Encrypt"})["label"])
+        self.assertEqual("Development", classify_environment("echo-97", context={"page_title": "Developer Console"})["label"])
+        self.assertEqual("Unclassified", classify_environment("local-build")["label"])
+        signals = classify_environment("test99", context={"x_robots_tag": "noindex", "basic_auth": True})["signals"]
+        self.assertIn("X-Robots-Tag noindex", signals)
+        self.assertIn("HTTP Basic authentication", signals)
+        model = analyze(batch())["model"]
+        self.assertEqual(5, len(model["folds"]))
+        self.assertGreater(model["training_rows"], 300)
+        self.assertEqual(model["training_rows"], sum(row["rows"] for row in model["folds"]))
+        self.assertEqual(model["training_rows"], sum(sum(row.values()) for row in model["confusion"].values()))
+        self.assertEqual(model["training_rows"], sum(row["rows"] for row in model["calibration"]))
+
     def test_ownership_path_cites_registry_and_shared_observations(self):
         first, second = "retry.example.test", "external.example.test"
         result = analyze(batch(

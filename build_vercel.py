@@ -15,6 +15,7 @@ RELEASE_FILES = {
     "atlas.py": "atlas.py",
     "engine.py": "engine.py",
     "attribution.py": "attribution.py",
+    "environment.py": "environment.py",
     "intake.py": "intake.py",
     "hosting/vercel.json": "vercel.json",
     "hosting/api/evidence.py": "api/evidence.py",

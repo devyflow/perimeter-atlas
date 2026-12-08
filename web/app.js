@@ -282,15 +282,25 @@ function supplierGroup(item) {
 
 function methodology(snapshot) {
   const model = snapshot.model;
+  const outcomes = Object.keys(Object.values(model.confusion || {})[0] || {});
+  const evaluation = model.folds ?
+    '<section class="panel info"><h2>Synthetic environment evaluation</h2><p>' + esc(model.algorithm) + ' · ' + model.training_rows +
+    ' generated examples · seed ' + model.seed + ' · abstains below ' + pct(model.abstention_threshold) +
+    '. Labels and noise are generated for this evaluation. Agreement counts measure this dataset.</p>' +
+    table(["Fold", "Examples", "Matched", "Abstained"], model.folds, row =>
+      [row.fold, row.rows, row.matched, row.abstained].map(esc), "Synthetic cross-validation") +
+    '<h3>Confusion matrix</h3>' + table(["Synthetic label", ...outcomes], Object.entries(model.confusion), ([label, row]) =>
+      [label, ...outcomes.map(outcome => row[outcome])].map(esc), "Synthetic confusion matrix") +
+    '<h3>Calibration</h3>' + table(["Confidence interval", "Examples", "Mean confidence", "Observed agreement"], model.calibration, row =>
+      [pct(row.minimum) + "–" + pct(row.maximum), row.rows, pct(row.mean_confidence), row.rows ? pct(row.matched / row.rows) : "—"].map(esc), "Synthetic calibration") +
+    "</section>" : '<section class="panel info"><h2>Environment classifier</h2><p>Import a new snapshot to see cross-validation and calibration for the current synthetic model.</p></section>';
   return '<div class="stack"><section class="panel info"><h2>Evidence and ownership</h2>' +
     '<p>Scope comes from authorized domains and addresses in the imported batch. Registry entries have explicit ownership. Other assets receive a source-family evidence score from a local logistic regression model and are flagged for review when evidence is weak.</p>' +
     '<p>Supported inputs include DNS, retained certificate records, infrastructure and gateway exports, version observations, a normalized advisory list, and CycloneDX JSON SBOMs.</p>' +
     '<p>' + snapshot.excluded + ' out-of-scope record(s) excluded in the latest batch.</p></section>' +
-    '<section class="panel info"><h2>Environment classifier</h2><p>' + esc(model.algorithm) + ' trained on ' +
-    model.training_rows + ' labeled naming examples. Synthetic holdout result ' + model.holdout_correct + ' of ' + model.holdout_rows +
-    '. Explicit registry tags prevail. Weak naming cues produce an unclassified result.</p><p>Attribution uses ' +
-    model.attribution.training_rows + ' synthetic source-family examples with a ' + model.attribution.holdout_correct + ' of ' +
-    model.attribution.holdout_rows + ' holdout result. These fixture checks are separate from production accuracy.</p></section>' +
+    (model.learned ? '<section class="panel info"><h2>Learned models and fixed rules</h2><h3>Learned</h3><p>' +
+      esc(model.learned.join(" ")) + "</p><h3>Rules</h3><p>" + esc(model.rules.join(" ")) + "</p></section>" : "") +
+    evaluation +
     '<section class="panel info"><h2>Applicability and prioritization</h2><p>Product, version range, source confidence, and recorded preconditions determine whether an imported advisory applies. Missing or conflicting evidence stays in Needs review.</p>' +
     '<p>Corroboration uses noisy-OR, 1 − ∏(1 − rᵢ), across distinct source families. Multiple records from the same family count once. Conflicting version evidence caps confidence.</p>' +
     '<p>Priority out of 100 combines severity (28), EPSS or KEV (20), exposure (18), business criticality (24), and confidence (10). Review-only findings have reduced priority. Missing enrichment is displayed as unavailable.</p></section>' +
@@ -382,7 +392,9 @@ function presentDetails(kind, id) {
     body = detailSection("Attribution", facts({
       Ownership: item.attribution.status, Confidence: pct(item.attribution.confidence), Owner: item.owner, Exposure: item.exposure,
       "Business criticality": item.criticality + " / 5", "Historical only": item.historical_only ? "Yes" : "No",
-    }) + "<p>" + esc(item.attribution.signals.join(", ")) + "</p>") +
+    }) + "<p>" + esc(item.attribution.signals.join(", ")) + "</p>" +
+      (item.attribution.path ? "<p>" + esc(item.attribution.path.nodes.join(" → ")) + " · " + pct(item.attribution.path.confidence) + "</p>" +
+        itemLinks(item.attribution.path.steps, step => esc(step.feature + " · " + step.evidence.join(", "))) : "")) +
       detailSection("Environment", facts({Label: item.environment.label, Confidence: pct(item.environment.confidence), Method: item.environment.model}) +
       "<p>" + esc(item.environment.signals.join(", ")) + "</p>") +
       (item.components.length ? detailSection("Observed technologies", itemLinks(item.components, tech => nodeButton("tech", item.id + "|" + tech.product, tech.product + " · " + (tech.version || "Unknown")))) : "") +

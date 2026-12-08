@@ -3,30 +3,14 @@
 import ipaddress
 import math
 import re
-from collections import Counter, defaultdict
+from collections import defaultdict
 from datetime import date, datetime
 from urllib.parse import unquote
 
 from attribution import ownership_paths
+from environment import ENVIRONMENTS, classify_environment, environment_report
 
 
-ENVIRONMENTS = ("Production", "UAT", "QA", "Development", "Testing", "Sandbox")
-LABELED_NAMES = {
-    "Production": ("prod storefront", "live public billing", "www production retail", "customer live gateway"),
-    "UAT": ("uat preview", "acceptance shop", "uat stage payments", "user acceptance staging"),
-    "QA": ("qa release", "quality verification", "qa regression", "quality assurance"),
-    "Development": ("dev feature", "development local", "dev build", "developer branch"),
-    "Testing": ("test runner", "testing integration", "test smoke", "integration testing"),
-    "Sandbox": ("sandbox trial", "lab sandbox", "demo playground", "sandbox isolated"),
-}
-MODEL_HOLDOUT = {
-    "Production": ("live accounts", "prod profile"),
-    "UAT": ("uat catalog", "acceptance dashboard"),
-    "QA": ("qa auth", "quality audit"),
-    "Development": ("dev catalog", "development backend"),
-    "Testing": ("test api", "testing integration jobs"),
-    "Sandbox": ("sandbox reports", "playground accounts"),
-}
 SIGNAL_TYPES = {
     "registry": 1.00, "cloud": .91, "gateway": .88, "sbom": .90,
     "dns": .73, "certificate": .68, "http_metadata": .70,
@@ -53,7 +37,6 @@ NAME = re.compile(r"(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z
 VERSION = re.compile(r"^v?(\d{1,9}(?:\.\d{1,9}){0,4})([a-z(+~_\s-].*)?$", re.I)
 PRERELEASE = re.compile(r"(?:^|[^a-z])(?:alpha|beta|rc)(?:\d|[^a-z]|$)", re.I)
 DISTRO = re.compile(r"ubuntu|debian|centos|red[ -]?hat|rhel|fedora|alpine|suse|amzn", re.I)
-LABEL = re.compile(r"[a-z0-9]+")
 COMPONENT = re.compile(r"[a-z0-9][a-z0-9._/@-]{0,100}", re.I)
 PRODUCT_ALIASES = {
     "apache": "apache-http-server", "httpd": "apache-http-server",
@@ -163,14 +146,6 @@ def canonical_product(value):
     return product_key(PRODUCT_ALIASES.get(value, value))
 
 
-def _environment_terms(names):
-    return Counter(word for item in names for word in LABEL.findall(item.lower()))
-
-
-TRAINING_WORDS = {env: _environment_terms(names) for env, names in LABELED_NAMES.items()}
-VOCABULARY = {word for inventory in TRAINING_WORDS.values() for word in inventory}
-
-
 def _attribution_features(sources):
     known_sources = set(sources)
     verified_fraction = len(known_sources & {"cloud", "gateway", "sbom", "service_inventory"})
@@ -195,27 +170,6 @@ def _train_attribution():
 
 
 ATTRIBUTION_WEIGHTS = _train_attribution()
-
-
-def classify_environment(value, authoritative=None):
-    if authoritative in ENVIRONMENTS:
-        return {"label": authoritative, "confidence": 1, "model": "registry", "signals": ["Recorded environment tag"]}
-    words = set(LABEL.findall(value.lower())) & VOCABULARY
-    if not words:
-        return {"label": "Unclassified", "confidence": 0, "model": "Naive Bayes", "signals": ["No recognized naming cues"]}
-    log_likelihood = {}
-    for env, inventory in TRAINING_WORDS.items():
-        denominator = sum(inventory.values()) + len(VOCABULARY)
-        log_likelihood[env] = sum(math.log((inventory[word] + 1) / denominator) for word in words)
-    highest = max(log_likelihood, key=log_likelihood.get)
-    weights = {env: math.exp(value - log_likelihood[highest]) for env, value in log_likelihood.items()}
-    confidence = round(1 / sum(weights.values()), 3)
-    return {
-        "label": highest if confidence >= .28 else "Unclassified",
-        "confidence": confidence,
-        "model": "Naive Bayes",
-        "signals": sorted(words),
-    }
 
 
 def _observation_evidence(item, ref, captured):
@@ -340,11 +294,19 @@ def _store_observation(asset, item, ref, scope):
                 display["sans"] = sorted({value for name in names[:200] if (value := host(name)) and in_scope(value, scope)})
                 if not display["sans"]:
                     del display["sans"]
+            issuer = display.get("issuer", "")
+            if issuer:
+                _environment_context(asset, "issuer", issuer, ref, weight)
         if display:
             identity = "|".join(display.get(field, "") for field in ("type", "value")) if kind == "dns" else display.get("record_id") or display.get("ip") or display.get("issuer") or "current"
             key = kind + "|" + identity
             _keep_observation(asset["infrastructure_records"], key, {"kind": kind, **display}, ref, weight)
     elif kind == "profile":
+        for key in ("page_title", "x_robots_tag"):
+            if value := text(data.get(key), 160):
+                _environment_context(asset, key, value, ref, weight)
+        if type(data.get("basic_auth")) is bool:
+            _environment_context(asset, "basic_auth", data["basic_auth"], ref, weight)
         value = data.get("exposure")
         if value in ("Public", "Partner", "Private") and weight >= asset["profile_strength"] and asset["registry_exposure"] is None:
             asset["exposure"] = value
@@ -357,6 +319,12 @@ def _store_observation(asset, item, ref, scope):
                     asset["facts"][key] = _fact_value(value)
                     asset["fact_strength"][key] = weight
                     asset["fact_evidence"][key] = ref
+
+
+def _environment_context(asset, key, value, ref, weight):
+    current = asset["environment_context"].get(key)
+    if current is None or weight >= current["strength"]:
+        asset["environment_context"][key] = {"value": value, "evidence": ref, "strength": weight}
 
 
 def _new_asset(name, registry=None, reference=None):
@@ -372,6 +340,7 @@ def _new_asset(name, registry=None, reference=None):
         "registry_exposure": visibility if visibility in ("Public", "Partner", "Private") else None,
         "exposure_evidence": [reference] if reference and visibility in ("Public", "Partner", "Private") else [],
         "profile_strength": 0, "environment_tag": record.get("environment"),
+        "environment_context": {},
         "fact_strength": {}, "fact_evidence": {}, "facts": {},
         "component_records": {}, "endpoint_records": {}, "dependency_records": {}, "infrastructure_records": {},
         "sources": {"registry"} if registry is not None else set(),
@@ -403,7 +372,12 @@ def _source_confidence(refs, evidence):
 
 def _finish_asset(asset, evidence, ownership_path=None):
     hostname = asset["name"].rpartition(".")[0] or asset["name"]
-    asset["environment"] = classify_environment(hostname, asset.pop("environment_tag"))
+    context = asset.pop("environment_context")
+    asset["environment"] = classify_environment(hostname, asset.pop("environment_tag"), {key: row["value"] for key, row in context.items()})
+    env_refs = asset["evidence"][:1]
+    if asset["environment"]["model"] != "registry":
+        env_refs += [row["evidence"] for row in context.values()]
+    asset["environment"]["evidence"] = list(dict.fromkeys(env_refs))
     asset["attribution"] = _attribution(asset, ownership_path)
     asset["sources"] = sorted(asset["sources"])
     for field in ("registry_exposure", "profile_strength"):
@@ -436,15 +410,13 @@ def _finish_asset(asset, evidence, ownership_path=None):
 
 
 def _model_card():
-    expected = [(env, example) for env, examples in MODEL_HOLDOUT.items() for example in examples]
-    hits = sum(classify_environment(example)["label"] == env for env, example in expected)
     ownership_hits = sum((_logistic(_attribution_features(sources), ATTRIBUTION_WEIGHTS) >= .76) == bool(label) for sources, label in ATTRIBUTION_HOLDOUT)
     return {
-        "algorithm": "Multinomial Naive Bayes", "training_rows": sum(map(len, LABELED_NAMES.values())),
-        "holdout_rows": len(expected), "holdout_correct": hits,
+        **environment_report(),
         "attribution": {"algorithm": "Logistic regression", "training_rows": len(ATTRIBUTION_TRAINING),
                         "holdout_rows": len(ATTRIBUTION_HOLDOUT), "holdout_correct": ownership_hits},
-        "dataset": "Synthetic labeled naming and source-family fixtures",
+        "rules": ["Registry fields override inferred labels.", "Ownership graph link strengths and decay are fixed.", "Scope, applicability and risk use deterministic rules."],
+        "learned": ["Environment classification learns token likelihoods.", "Ownership corroboration learns source-family weights."],
     }
 
 
