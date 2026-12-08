@@ -336,7 +336,7 @@ def _finish_asset(asset):
         asset.pop(field)
     asset["components"] = []
     for product, versions in sorted(asset.pop("component_records").items()):
-        best = sorted(versions.values(), key=lambda row: (-row["strength"], row["data"]["version"]))
+        best = sorted(versions.values(), key=lambda row: (-row["strength"], not row["data"]["version"], row["data"]["version"]))
         head = best[0]
         conflict = any(row["strength"] >= head["strength"] - .15 and row["data"]["version"] for row in best[1:])
         confidence = min(.98, head["strength"] + .05 * (len(head["evidence"]) > 1))
