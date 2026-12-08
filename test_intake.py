@@ -2,12 +2,10 @@ import json
 import sqlite3
 from contextlib import closing
 import tempfile
-import threading
 import unittest
-from http.server import ThreadingHTTPServer
+from io import BytesIO
 from pathlib import Path
-from urllib.error import HTTPError
-from urllib.request import Request, urlopen
+from types import SimpleNamespace
 
 from atlas import Snapshots, handler_class
 from engine import analyze
@@ -18,12 +16,7 @@ class EvidenceIntakeTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.store = Snapshots(Path(self.temp.name) / "intake.sqlite3")
-        server = ThreadingHTTPServer(("127.0.0.1", 0), handler_class(self.store))
-        thread = threading.Thread(target=server.serve_forever, daemon=True)
-        thread.start()
-        self.addCleanup(server.server_close)
-        self.addCleanup(server.shutdown)
-        self.base = f"http://127.0.0.1:{server.server_port}"
+        self.handler = handler_class(self.store)
         self.bundle = {
             "organization": "Demo intake", "label": "Imported evidence",
             "captured": "2026-12-07T04:30:00Z",
@@ -31,13 +24,17 @@ class EvidenceIntakeTests(unittest.TestCase):
         }
 
     def post(self, path, data):
-        request = Request(self.base + path, json.dumps(data).encode(), {"Content-Type": "application/json"})
-        try:
-            with urlopen(request, timeout=5) as response:
-                return response.status, json.load(response)
-        except HTTPError as error:
-            with error:
-                return error.code, json.load(error)
+        payload = json.dumps(data).encode("utf-8")
+        request = self.handler.__new__(self.handler)
+        request.server = SimpleNamespace(server_port=8741)
+        request.path = path
+        request.headers = {"Host": "127.0.0.1:8741", "Content-Type": "application/json", "Content-Length": str(len(payload))}
+        request.rfile, request.wfile = BytesIO(payload), BytesIO()
+        request.request_version = "HTTP/1.1"
+        request.requestline = "POST " + path + " HTTP/1.1"
+        request.do_POST()
+        headers, body = request.wfile.getvalue().split(b"\r\n\r\n", 1)
+        return int(headers.split()[1]), json.loads(body)
 
     def test_openapi_preview_preserves_documented_auth_without_claiming_observed_exposure(self):
         source = {
