@@ -1,7 +1,7 @@
 import unittest
 
 from engine import _auth_state, analyze, changes_between, classify_environment
-from intake import intake_preview
+from intake import _declared_auth, intake_preview
 from test_correctness import ASSET, advisory, batch, component, observation
 
 
@@ -10,11 +10,29 @@ def route(path, **fields):
 
 
 class EvidenceFollowups(unittest.TestCase):
-    def test_intake_auth_labels(self):
-        for label, expected in (("No authentication declared", "none"), ("Unspecified in contract", "unknown"),
-                                ("Optional OAuth2", "unknown"), ("HTTP Basic", "declared")):
-            with self.subTest(label=label):
-                self.assertEqual(expected, _auth_state(label))
+    def test_all_intake_auth_labels(self):
+        cases = [(None, {}, "Unspecified in contract", "unknown"),
+                 ([], {}, "No authentication declared", "none"),
+                 ([{}], {}, "No authentication declared", "none")]
+        for scheme, label in (
+            ({}, "Declared authentication"), ({"type": "oauth2"}, "OAuth2"),
+            ({"type": "apikey"}, "API key"), ({"type": "basic"}, "HTTP Basic"),
+            ({"type": "mutualTLS"}, "mTLS"), ({"type": "openIdConnect"}, "OpenID Connect"),
+            ({"type": "http", "scheme": "basic"}, "HTTP Basic"),
+            ({"type": "http", "scheme": "bearer"}, "HTTP Bearer"),
+            ({"type": "http", "scheme": "digest"}, "HTTP authentication"),
+        ):
+            optional = "Optional " + (label if scheme else "authentication declared")
+            cases.extend([([{"s": []}], {"s": scheme}, label, "declared"),
+                          ([{}, {"s": []}], {"s": scheme}, optional, "unknown")])
+        schemes = {"a": {"type": "apiKey"}, "b": {"type": "oauth2"}}
+        cases.extend([([{"a": [], "b": []}], schemes, "API key / OAuth2", "declared"),
+                      ([{}, {"a": [], "b": []}], schemes, "Optional API key / OAuth2", "unknown")])
+        for rules, schemes, expected_label, state in cases:
+            with self.subTest(rules=rules, schemes=schemes):
+                label = _declared_auth(rules, schemes)
+                self.assertEqual(expected_label, label)
+                self.assertEqual(state, _auth_state("  " + label.upper() + "  "))
 
     def test_contract_no_auth_becomes_reviewable_once_observed(self):
         contract = {"openapi": "3.0.0", "info": {"version": "1"}, "paths": {"/sample": {"get": {"security": []}}}}
@@ -32,6 +50,16 @@ class EvidenceFollowups(unittest.TestCase):
         finding = next(row for row in analyze(raw)["findings"] if row["advisory"] == "POSTURE-API-AUTH")
         self.assertEqual("Applicable", finding["verdict"])
         self.assertEqual("Observed unauthenticated endpoint", finding["title"])
+
+    def test_observed_route_with_inherited_no_auth_contract_triggers_posture(self):
+        document = {"openapi": "3.0.3", "security": [], "paths": {"/status": {"get": {}}}}
+        raw = intake_preview(batch(sources=[{"kind": "openapi", "asset": ASSET, "document": document}]))["batch"]
+        raw["observations"].insert(0, route("/status", exposure="Public"))
+        result = analyze(raw)
+        self.assertEqual("Contract", result["endpoints"][0]["auth_basis"])
+        self.assertTrue(result["endpoints"][0]["observed"])
+        findings = [f for f in result["findings"] if f["advisory"] == "POSTURE-API-AUTH"]
+        self.assertEqual(["Needs review"], [f["verdict"] for f in findings])
 
     def test_large_shared_ip_retains_downweighted_ownership_paths(self):
         def result(count):

@@ -761,6 +761,7 @@ def _priority(asset, component, advisory, verdict):
 
 
 def _auth_state(value):
+    """Interpret intake's contract labels and observed auth labels by prefix."""
     value = text(value, 65).casefold()
     if value.startswith(("none", "no auth", "unauthenticated", "anonymous", "public / none")):
         return "none"
