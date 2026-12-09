@@ -111,8 +111,8 @@ def _classify(features, model):
     exact = sorted(hostname & EXACT_HOST_CUES.keys())
     labels = {EXACT_HOST_CUES[word] for word in exact}
     mixed = any(word in other_cues for label, other_cues in CUES.items() if label not in labels for word in words)
-    has_metadata = bool(words - hostname)
-    if len(labels) == 1 and not mixed and not has_metadata:
+    metadata_cues = (words - hostname) & (CUE_WORDS | HINTS.keys())
+    if len(labels) == 1 and not mixed and not metadata_cues:
         return next(iter(labels)), EXACT_HOST_CONFIDENCE, exact, "hostname rules"
     label, confidence, signals = _predict(features, model)
     return label, confidence, signals, "Naive Bayes"

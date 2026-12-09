@@ -28,6 +28,12 @@ python -B -m unittest -v test_passive_discovery
 
 In a fresh local workspace, select **Import evidence**, upload the capture, and open **Infrastructure**. Then check **Methodology** for quarantine and **Assets** for the hostname and its Unknown exposure. DNS and CT results may change with time.
 
+## Environment model check
+
+The seeded five-fold evaluation on 390 synthetic rows returned **281 matched, 81 abstained and 28 wrong labels**, the same totals as the preceding revision. Each fold held out 78 rows. Rerun from the repository root with `python -B -c "from environment import environment_report; print(environment_report()['folds'])"`. For each fold, wrong labels equal rows minus matched minus abstained.
+
+The separate cue regression gives `stg-billing` a rule confidence of 0.75 with an empty or neutral page title, above the 0.33 model threshold. `beta-billing` abstains under both conditions. A conflicting production title sends the staging example through Naive Bayes. The rule confidence is preset, and the evaluation measures synthetic examples only.
+
 ## Baseline and release invariants
 
 | Item | Status | Evidence | Commit |

@@ -83,6 +83,15 @@ class EvidenceFollowups(unittest.TestCase):
         public = batch(registry=[{"name": "beta-billing.example.test", "exposure": "Public"}])
         self.assertFalse(any(row["advisory"] == "POSTURE-NONPROD" for row in analyze(public)["findings"]))
 
+    def test_stg_and_beta_with_neutral_page_titles(self):
+        for title in ("", "Billing Portal"):
+            with self.subTest(title=title):
+                stg = classify_environment("stg-billing", context={"page_title": title})
+                self.assertEqual(("hostname rules", "UAT", .75), (stg["model"], stg["label"], stg["confidence"]))
+                self.assertEqual("Unclassified", classify_environment("beta-billing", context={"page_title": title})["label"])
+        mixed = classify_environment("stg-billing", context={"page_title": "Production Billing"})
+        self.assertEqual("Naive Bayes", mixed["model"])
+
     def test_collector_prose_is_display_only(self):
         summary = "Responded with HTTP 200 to the public internet. Page title: 'Developer Console'."
         banner = "Response advertises 'Apache/2.4.41 (Ubuntu)'. Banner names ubuntu; vendor backports may fix issues without changing the version."
