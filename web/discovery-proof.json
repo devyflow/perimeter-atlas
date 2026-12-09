@@ -1,0 +1,22 @@
+{
+  "source": "public-dns-and-ct",
+  "hostname": "perimeter-atlas-round2.vercel.app",
+  "captured": "2026-12-09T08:18:48Z",
+  "records": {
+    "A": 2,
+    "AAAA": 0,
+    "CNAME": 0,
+    "CT": 3
+  },
+  "unavailable": [],
+  "wildcard_certificates": 3,
+  "target_requests": 0,
+  "validation": {
+    "observations": 5,
+    "excluded": 0,
+    "quarantined": 0,
+    "snapshots": 1,
+    "exposure": "Unknown"
+  },
+  "bundle_sha256": "470c0bc52706422c8b162411ea0870a60c55c5481540a3882401edbf6835c1cc"
+}

@@ -21,6 +21,7 @@ RELEASE_FILES = {
     "web/app.js": "public/app.js",
     "web/intake.js": "public/intake.js",
     "web/favicon.svg": "public/favicon.svg",
+    "web/discovery-proof.json": "public/discovery-proof.json",
 }
 
 

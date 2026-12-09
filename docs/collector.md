@@ -1,6 +1,18 @@
-# Offline collector archives
+# Passive discovery and retained archives
 
-Perimeter Atlas accepts retained atlas/v1 exports from approved collection and inventory systems. Use only evidence for roots and exact addresses you control or have written permission to assess. The repository's collector.py validates stored evidence and prepares a partial batch on disk. Its inputs are local files.
+Perimeter Atlas can collect public DNS and Certificate Transparency (CT) records for one exact hostname, or validate a retained atlas/v1 export. Use only evidence for hosts and addresses you control or have written permission to assess.
+
+## Public record collection
+
+~~~powershell
+python -B collector.py --hostname perimeter-atlas-round2.vercel.app --organization "Perimeter Atlas" --authorized --out round2-discovery.json
+~~~
+
+The collector requests A, AAAA and CNAME records from Google Public DNS and one page of public CT issuance metadata from Cert Spotter. It retains DNS answers owned by the exact requested name and certificates that explicitly cover the name or cover it through a one-label wildcard. It discards unrelated names and invalid or non-global DNS addresses. A wildcard indicates certificate coverage and leaves service reachability unverified. The collector sends zero requests to the assessed hostname.
+
+The capture is a partial batch with a discovery receipt. The receipt counts retained records and lists unavailable feeds separately. Open it with **Import evidence** to create a separate snapshot. The dashboard and hosted application analyze uploaded evidence. Collection runs from the local command line. [Google Public DNS API](https://developers.google.com/speed/public-dns/docs/doh/json) · [Cert Spotter CT Search API](https://sslmate.com/help/reference/ct_search_api_v1)
+
+## Retained archives
 
 1. Check that the file declares atlas/v1, the organization, authorized scope, a capture time with a timezone, and an observations array.
 2. Set completeness to partial for a limited collection. Set scope.allow_private to true for explicitly authorized non-global IP addresses.
@@ -18,4 +30,4 @@ The [mocked collector fixture](../fixtures/collector-mocked.json) derives from a
 
 The retained synthetic archive records the known demonstration title and distro qualifier in structured fields. Provide page_title on profile observations and qualifier on component observations when these facts are available. The evidence summary is display text.
 
-Live host discovery, HTTP collection, TLS inspection and document discovery belong to the approved upstream source of evidence. The public demo demonstrates rendering and analysis of already captured records.
+Import separate approved records for HTTP behavior, served certificates, software versions and route exposure. The public demo shows a dated summary of the passive check alongside the synthetic walkthrough.

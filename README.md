@@ -8,6 +8,8 @@ Perimeter Atlas reconciles authorized external-asset evidence, applicability fin
 
 The hosted demo starts with synthetic snapshots. A stateless Vercel function processes each upload. The app keeps the analyzed history in the visitor’s browser tab and uses no server-side snapshot database. The local edition keeps imported history in SQLite and watches the local inbox.
 
+The **Live discovery proof** on [How it works](https://perimeter-atlas-round2.vercel.app/#guide) shows the dated public DNS and certificate-transparency capture for the project’s exact Vercel hostname. It is separate from the synthetic walkthrough. See the [collector guide](docs/collector.md) for the local collection command.
+
 ## Architecture
 
 ~~~mermaid
@@ -42,6 +44,8 @@ python -B tools/verify_release.py
 ## Round 2 walkthrough
 
 Open **How it works** and choose **Start demo** to begin at the morning review. After replaying the follow-up, **Restart demo** returns to that opening view. You can rehearse repeatedly in the same browser.
+
+For the live discovery check, point to the **Live discovery proof** before starting the synthetic demo. Say that Atlas collected public records for the deployed hostname and imported them with exposure still marked Unknown.
 
 | Time | Show | What the judges should see |
 | --- | --- | --- |

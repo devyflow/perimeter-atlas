@@ -404,6 +404,9 @@ function guide() {
     'Import a newer batch with the same organization and scope to see the most important changes first.</p></li></ol>' +
     '<div class="guide-actions"><a class="button primary" href="#overview" data-start-demo>Start demo</a>' +
     '<a class="jump" href="#evidence">Try evidence intake</a></div></section>' +
+    '<section class="panel info"><h2>Live discovery proof</h2><div id="live-discovery-proof">' +
+    '<p>Public DNS and certificate records for the Round 2 hostname were checked and imported into Atlas.</p>' +
+    '</div><a class="jump" href="https://github.com/devyflow/perimeter-atlas/blob/main/docs/release-audit.md#live-passive-discovery-verification">Read the verification audit</a></section>' +
     '<section class="panel info"><h2>What to show in Round 2</h2><dl class="guide-walkthrough">' +
     '<dt><a class="jump" href="#overview">Overview</a></dt><dd>Open <strong>Payment gateway update required</strong> and read the version evidence and priority factors.</dd>' +
     '<dt><a class="jump" href="#assets">Assets</a> and <a class="jump" href="#apis">APIs</a></dt><dd>Find <strong>dev-admin</strong> and its undocumented <strong>/api/preview</strong> route.</dd>' +
@@ -413,6 +416,32 @@ function guide() {
     '<p>The demo uses synthetic snapshots. Hosted uploads are analyzed by Vercel and the resulting history is held in the browser tab. ' +
     'For confidential evidence, run the local edition. It stores snapshots in SQLite and watches the inbox for new Atlas batches.</p>' +
     '<p>New findings depend on the evidence you import. API contracts describe routes and authentication schemes. Exposure requires a separate observation.</p></section></div>';
+}
+
+let discoveryProofRequest;
+
+async function showDiscoveryProof() {
+  const panel = $("live-discovery-proof");
+  try {
+    discoveryProofRequest ??= fetch("/discovery-proof.json").then(response => {
+      if (!response.ok) throw new Error("Discovery proof unavailable");
+      return response.json();
+    });
+    const proof = await discoveryProofRequest;
+    if (!panel.isConnected) return;
+    const dns = proof.records;
+    const validation = proof.validation;
+    panel.innerHTML = '<p>' + esc(proof.hostname) + " · " + esc(fmt(proof.captured)) + "</p>" +
+      facts({
+        "Public DNS": dns.A + " A · " + dns.AAAA + " AAAA · " + dns.CNAME + " CNAME",
+        "Public CT issuances": dns.CT + " · " + proof.wildcard_certificates + " wildcard",
+        "Atlas import": validation.observations + " accepted · " + validation.excluded + " excluded · " + validation.quarantined + " quarantined",
+        "Service exposure": validation.exposure,
+        "Direct requests to the hostname": proof.target_requests,
+      });
+  } catch {
+    discoveryProofRequest = null;
+  }
 }
 
 function draw() {
@@ -434,6 +463,7 @@ function draw() {
   if (currentSection === "guide") {
     $("page-subtitle").textContent = "Run the two-minute demo or follow an approved export through analysis.";
     content.innerHTML = guide();
+    showDiscoveryProof();
     return;
   }
   if (currentSection === "coverage") {

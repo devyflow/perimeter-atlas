@@ -2,7 +2,31 @@
 
 9 December 2026 · UC4 Round 2 · Baseline 7440612
 
-The audit covers the evidence import and analysis release. Collector safety items below distinguish the current offline formatter from the earlier in-memory run of the submitted collector. All evidence used in this audit is synthetic.
+The original walkthrough and regression fixtures use synthetic evidence. The live passive discovery section records a separate check of the public Round 2 hostname.
+
+## Live passive discovery verification
+
+On 9 December 2026 at **13:48:48 IST** (08:18:48 UTC), the collector queried public record providers for **perimeter-atlas-round2.vercel.app**. An authenticated Vercel inspection confirmed that exact hostname as the production alias of the Perimeter Atlas Round 2 project. That alias was the full scope of the run. [Vercel project deployment](https://vercel.com/idevyanshv-4354s-projects/perimeter-atlas-round2/EVqdbbM6m6pHVwjDLexuNgvNB8P2)
+
+| Check | Result |
+| --- | --- |
+| Google Public DNS | 2 A records, 0 AAAA records, 0 CNAME records retained. |
+| Cert Spotter CT | 3 public certificate issuances whose wildcard covers the hostname. The check establishes certificate coverage. |
+| Atlas import | 5 observations accepted, 0 excluded, 0 quarantined. Two imports of the same file resulted in one partial snapshot. |
+| Scope and exposure | One exact hostname, 0 direct requests to the hostname. Service exposure stayed Unknown. |
+| Capture integrity | SHA-256 470c0bc52706422c8b162411ea0870a60c55c5481540a3882401edbf6835c1cc. |
+
+The public demo publishes the [summary receipt](../web/discovery-proof.json). The raw capture and verification database were retained locally. The live proof is independent of the synthetic Northstar dataset. [Round 2 guide](https://perimeter-atlas-round2.vercel.app/#guide) · [Google Public DNS API](https://developers.google.com/speed/public-dns/docs/doh/json) · [Cert Spotter CT Search API](https://sslmate.com/help/reference/ct_search_api_v1)
+
+To repeat the check against the same approved hostname:
+
+~~~powershell
+python -B collector.py --hostname perimeter-atlas-round2.vercel.app --organization "Perimeter Atlas" --authorized --out round2-discovery.json
+Get-FileHash -Algorithm SHA256 -LiteralPath round2-discovery.json
+python -B -m unittest -v test_passive_discovery
+~~~
+
+In a fresh local workspace, select **Import evidence**, upload the capture, and open **Infrastructure**. Then check **Methodology** for quarantine and **Assets** for the hostname and its Unknown exposure. DNS and CT results may change with time.
 
 ## Baseline and release invariants
 
@@ -29,7 +53,8 @@ The audit covers the evidence import and analysis release. Collector safety item
 
 | Item | Status | Evidence | Commit |
 | --- | --- | --- | --- |
-| Automated live CT, DNS, TLS and HTTP collection | Partial | collector.py validates retained archives locally. The earlier mocked run produced the retained evidence. A live network collector is outside this release. | fe14769 |
+| Live public DNS and CT collection | Done | The local collector imports public A, AAAA, CNAME and CT metadata for the exact authorized hostname. See the dated receipt above. | Current passive discovery release |
+| Direct TLS, HTTP and API path collection | Partial | The live check uses public metadata. Direct service and route observations can be imported from approved sources. | Current passive discovery release |
 | Certificate-only and non-resolving records | Fixed now | test_certificate_only_asset_is_historical_and_exposure_unknown and test_mocked_collector_export_imports_with_provenance. | 6b0093c |
 | Ownership score and explainable attribution path | Done | test_ownership_path_cites_registry_and_shared_observations. Assets → asset details → Attribution. | 3c674ef |
 | Shadow inventory | Fixed now | Assets → View shadow assets. The live walkthrough checks dev-admin. | 119c1b7 |
@@ -77,13 +102,13 @@ The audit covers the evidence import and analysis release. Collector safety item
 
 | Item | Status | Evidence | Commit |
 | --- | --- | --- | --- |
-| Authorization required | Done | The offline formatter requires --authorized. test_archive_requires_permission_and_rejects_out_of_scope_evidence. | fe14769 |
-| Declared roots and external names | Done | The formatter rejects out-of-scope records. Certificate intake excludes out-of-scope and wildcard names. | fe14769 |
-| Non-global addresses and live connections | Partial | Scope validation rejects non-global IPs unless explicitly opted in. The offline formatter opens zero connections. Live network behavior is outside this release. | fe14769 |
+| Authorization required | Done | The collector requires --authorized before public-feed requests. test_requires_authorization_and_rejects_non_hostname_inputs. | Current passive discovery release |
+| Declared roots and external names | Done | Exact subject and DNS owner filtering. CT retains only issuances covering the hostname. test_exact_name_evidence_imports_without_inferring_reachability. | Current passive discovery release |
+| Non-global addresses and direct connections | Done | The collector filters non-global DNS answers and sends requests only to the fixed public data providers. test_transport_disallows_destination_and_redirect_overrides. | Current passive discovery release |
 | Ports 80/443, request count, User-Agent, delay and host cap | Partial | The earlier mocked capture included an HTTPS response. These live constraints do not apply to the offline formatter and are not re-executed by CI. | fe14769 |
 | No cookie values or response bodies in fixture | Done | The retained fixture contains bounded evidence summaries and passed the content checks. | fe14769 |
 | Optional document endpoint requests | Partial | The retained fixture includes a mocked contract observation. Document analysis is available through file import. The offline formatter issues no requests. | fe14769 |
-| Partial output and CT failure fallback | Partial | archive_batch always produces a partial batch. CT availability and live fallback are outside this release. | fe14769 |
+| Partial output and CT failure reporting | Done | Partial captures list unavailable feeds. test_partial_provider_failure_is_reported_and_empty_collection_rejected. | Current passive discovery release |
 | Banner reliability and corroboration | Done | test_only_distinct_source_families_increase_confidence. A single nominal HTTP metadata observation leaves the finding in review. | 240d816 |
 | Synthetic-only Vercel staging | Done | test_vercel_stage_contains_only_synthetic_demo_data verifies manifest, skeleton, first paint, embedded styles and flags. | 2878b9b |
 | Stateless hosted import, size caps, and retention | Done | test_hosted_handler_unwraps_batch_and_normalizes_snapshot_id, scoped intake tests, and README. The handler and browser session own analysis and imported history respectively. | e4e1e03 |
@@ -131,5 +156,5 @@ Use a fresh browser context at 375 px with cache disabled, 150 ms emulated laten
 - The production code is commit 2878b9b78dafb438f60025758cf8460791de3e39. Both Python matrix jobs passed the unit suite and standalone invariants before deployment. [GitHub Actions](https://github.com/devyflow/perimeter-atlas/actions/runs/48243076272) · [Vercel deployment](https://vercel.com/idevyanshv-4354s-projects/perimeter-atlas-round2/77d7RPeL3oRbGvfVLqQBwsWgx2PX)
 - The final production run at 375 px with the documented throttle showed initial Overview metrics in 0.79 s, an interactive queue in 1.87 s and the intake form in 0.74 s. The static intake introduction was also visible with JavaScript disabled. An earlier release measured 2.12 s for the Overview, and an intake run before the static introduction took 3.42 s. These are observed timings under emulation.
 - The production browser walkthrough passed with no console errors. A fresh tab accepted the wrapped collector fixture directly and displayed Stripe's imported missing-integrity flag. Hosted sample preview and save also passed. [Public demo](https://perimeter-atlas-round2.vercel.app/)
-- No live-domain collector run was performed for this release. Use the offline fixture and dashboard walkthrough as the demonstration evidence.
+- The live run verified DNS and CT coverage for the Round 2 hostname. The synthetic walkthrough illustrates CVE analysis and remediation workflow.
 - The synthetic model evaluation describes fixture performance. Real environment labels and operational calibration require independent evidence.
