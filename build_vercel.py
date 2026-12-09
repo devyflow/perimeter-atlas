@@ -21,7 +21,24 @@ RELEASE_FILES = {
     "web/app.js": "public/app.js",
     "web/intake.js": "public/intake.js",
     "web/style.css": "public/style.css",
+    "web/favicon.svg": "public/favicon.svg",
 }
+
+
+def initial_summary(snapshot):
+    assets = snapshot["assets"]
+    endpoints = snapshot["endpoints"]
+    applicable = [row for row in snapshot["findings"] if row["verdict"] == "Applicable"]
+    entries = (
+        ("Observed assets", len(assets), f"{sum(not item['registered'] for item in assets)} outside registry"),
+        ("API routes", len(endpoints), f"{sum(not item['documented'] for item in endpoints)} undocumented"),
+        ("Applicable findings", len(applicable), f"{sum(item['risk'] >= 85 for item in applicable)} urgent"),
+        ("Third parties", len(snapshot["third_parties"]), f"{len(snapshot['dependencies'])} observed relationships"),
+    )
+    metrics = "".join(
+        f"<div><dt>{label}</dt><dd>{count}</dd><span>{detail}</span></div>" for label, count, detail in entries
+    )
+    return f'<dl id="initial-demo-summary" class="metrics" aria-label="Synthetic morning review">{metrics}</dl>'
 
 
 def stage(target):
@@ -42,9 +59,13 @@ def stage(target):
     marker = '  <script src="/app.js" defer></script>'
     if template.count(marker) != 1:
         raise ValueError("Could not locate the application script in the static template.")
+    demo = demo_views()
     index = template.replace(marker, '  <script src="/hosted.js" defer></script>\n' + marker)
+    index = index.replace("<!-- atlas-demo-preload -->",
+                          '<link rel="preload" href="/demo.json" as="fetch" crossorigin="anonymous">')
+    index = index.replace("<!-- atlas-demo-summary -->", initial_summary(demo["initial"]["snapshot"]))
     (target / "public" / "index.html").write_text(index, encoding="utf-8")
-    (target / "public" / "demo.json").write_text(json.dumps(demo_views(), ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    (target / "public" / "demo.json").write_text(json.dumps(demo, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     staged = {item.relative_to(target).as_posix() for item in target.rglob("*") if item.is_file()}
     expected = set(RELEASE_FILES.values()) | {"public/index.html", "public/demo.json"}
     if staged != expected:

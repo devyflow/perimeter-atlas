@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parent
 MAX_BATCH = 2_000_000
 FILES = {
     "/": ("index.html", "text/html; charset=utf-8"),
+    "/favicon.svg": ("favicon.svg", "image/svg+xml"),
     "/style.css": ("style.css", "text/css; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/intake.js": ("intake.js", "text/javascript; charset=utf-8"),

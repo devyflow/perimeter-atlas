@@ -3,7 +3,9 @@
 const sections = {
   overview: ["Overview", "External exposure", "M3 3h7v7H3zM14 3h7v4h-7zM14 11h7v10h-7zM3 14h7v7H3z"],
   assets: ["Assets", "Asset inventory", "m12 3 9 5-9 5-9-5 9-5zm-9 9 9 5 9-5m-18 4 9 5 9-5"],
+  shadow: ["Shadow assets", "Shadow asset inventory"],
   apis: ["APIs", "API inventory", "m8 6-6 6 6 6m8-12 6 6-6 6m-3-15-2 18"],
+  "api-risk": ["API risk", "API risk inventory"],
   infrastructure: ["Infrastructure", "Infrastructure", "M4 4h16v7H4zM4 13h16v7H4zM7 7h.1M7 16h.1"],
   technology: ["Technologies", "Technology inventory", "M7 2v4m10-4v4m-10 12v4m10-4v4M2 7h4m-4 10h4m12-10h4m-4 10h4M6 6h12v12H6z"],
   findings: ["Findings", "Vulnerability and posture findings", "M12 3 2 20h20L12 3zm0 7v4m0 3h.01"],
@@ -16,7 +18,8 @@ const sections = {
 };
 const $ = id => document.getElementById(id);
 const content = $("content");
-const snapshotSkeleton = content.innerHTML;
+const snapshotSkeleton = content.querySelector(".snapshot-skeleton").outerHTML;
+const initialSummary = $("initial-demo-summary");
 const details = $("detail");
 const hosting = window.atlasHosting;
 const apiRequest = hosting ? hosting.request : (...args) => fetch(...args);
@@ -61,8 +64,9 @@ function intro(snapshot) {
 
 function updateNavigation() {
   const nav = $("navigation");
-  nav.innerHTML = Object.entries(sections).map(([id, [label, , graphic]]) =>
-    '<a class="nav-link" href="#' + id + '"' + (id === currentSection ? ' aria-current="page"' : "") +
+  const active = {shadow: "assets", "api-risk": "apis"}[currentSection] || currentSection;
+  nav.innerHTML = Object.entries(sections).filter(([, [, , icon]]) => icon).map(([id, [label, , graphic]]) =>
+    '<a class="nav-link" href="#' + id + '"' + (id === active ? ' aria-current="page"' : "") +
     '><svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + graphic + '"></path></svg>' + label + "</a>"
   ).join("");
   if (matchMedia("(max-width: 720px)").matches) {
@@ -112,6 +116,8 @@ function addDetail(kind, item) {
 
 function indexDetails(snapshot) {
   detailIndex = new Map();
+  const organizationEvidence = [...new Set(snapshot.assets.flatMap(item => item.decisive_evidence || item.evidence))].slice(0, 16);
+  addDetail("organization", {id: "workspace", name: snapshot.organization, evidence: organizationEvidence, decisive_evidence: organizationEvidence});
   for (const record of snapshot.assets) {
     addDetail("asset", record);
     for (const component of record.components) addDetail("tech", {...component, asset: record.id, id: record.id + "|" + component.product});
@@ -161,9 +167,12 @@ function graph(snapshot) {
   if (!snapshot.third_parties.length && !snapshot.assets.length) return '<div class="empty">No relationships are present in this snapshot.</div>';
   const vendors = snapshot.third_parties.filter(x => x.group !== "Open-source components" && x.category !== "Open-source component");
   const suppliers = vendors.length ? vendors : snapshot.third_parties;
-  const types = suppliers.length ? suppliers.map(x => ({...x, kind: "vendor"})) : snapshot.assets.map(x => ({...x, kind: "asset"}));
-  const chosen = types.find(x => x.id === graphChoice) || types[0];
-  graphChoice = chosen.id;
+  const vendorChoices = suppliers.map(x => ({...x, kind: "vendor", choice: "vendor:" + x.id}));
+  const assetChoices = snapshot.assets.map(x => ({...x, kind: "asset", choice: "asset:" + x.id}));
+  const types = [...vendorChoices, ...assetChoices];
+  const chosen = types.find(x => x.choice === graphChoice) || types[0];
+  const supplier = chosen.kind === "vendor";
+  graphChoice = chosen.choice;
   const linked = chosen.kind === "vendor" ? snapshot.assets.filter(row => chosen.assets.includes(row.id)).slice(0, 3) : [chosen];
   const paths = new Map();
   for (const item of snapshot.attack_paths || []) {
@@ -173,7 +182,11 @@ function graph(snapshot) {
   const gap = 68;
   const height = Math.max(137, 51 + linked.length * gap);
   const middle = (height - 48) / 2;
-  const root = svgNode(x1, middle, chosen.name, chosen.kind === "vendor" ? chosen.category : chosen.business, "vendor", chosen.kind, chosen.id, width);
+  const rootName = supplier ? chosen.name : snapshot.organization;
+  const rootSubtitle = supplier ? chosen.category : "Workspace scope";
+  const rootKind = supplier ? "vendor" : "organization";
+  const rootId = supplier ? chosen.id : "workspace";
+  const root = svgNode(x1, middle, rootName, rootSubtitle, "vendor", rootKind, rootId, width);
   const columns = linked.map((asset, index) => {
     const y = 36 + index * gap;
     const path = paths.get(asset.id);
@@ -182,7 +195,7 @@ function graph(snapshot) {
     const target = linkedFinding || component;
     const targetId = linkedFinding ? linkedFinding.id : component ? asset.id + "|" + component.product : asset.id;
     const targetType = linkedFinding ? "finding" : component ? "tech" : "asset";
-    const title = component ? component.product.split("/").at(-1) : asset.business;
+    const title = component ? component.product.split("/").at(-1) : linkedFinding?.title || asset.business;
     const label = linkedFinding ? linkedFinding.advisory + " · " + linkedFinding.risk : component ? component.version || "Version unverified" : "Business service";
     return '<path class="impact-edge' + (path?.id === pathChoice ? " selected" : "") + '" data-path="' + esc(path?.id) +
       '" d="M' + (x1 + width) + " " + (middle + 24) + " C198 " + (middle + 24) + " 195 " +
@@ -192,11 +205,13 @@ function graph(snapshot) {
       (path ? svgNode(x3, y, path.business, "Impact " + path.risk + " / 100", "ops", "path", path.id, width) :
         svgNode(x3, y, title, target ? label : asset.type, "ops", targetType, targetId, width));
   }).join("");
-  const options = types.map(item => '<option value="' + esc(item.id) + '"' + (item.id === chosen.id ? " selected" : "") + ">" + esc(item.name) + "</option>").join("");
-  const label = chosen.kind === "vendor" ? "Supplier" : "Asset";
+  const group = (items, title) => items.length ? '<optgroup label="' + esc(title) + '">' + items.map(item =>
+    '<option value="' + esc(item.choice) + '"' + (item.choice === chosen.choice ? " selected" : "") + ">" + esc(item.name) + "</option>").join("") + "</optgroup>" : "";
+  const options = group(vendorChoices, "Suppliers") + group(assetChoices, "Assets");
+  const label = supplier ? "Supplier" : "Organization";
   const mobile = '<div class="graph-mobile">' +
-    '<button class="graph-mobile-root" type="button" data-kind="' + esc(chosen.kind) + '" data-id="' + esc(chosen.id) + '">' +
-    esc(chosen.name) + sub(chosen.category || chosen.business) + "</button><ol>" + linked.map(item => {
+    '<button class="graph-mobile-root" type="button" data-kind="' + esc(rootKind) + '" data-id="' + esc(rootId) + '">' +
+    esc(rootName) + sub(rootSubtitle) + "</button><ol>" + linked.map(item => {
       const finding = snapshot.findings.find(row => row.asset === item.id && row.verdict === "Applicable");
       const path = paths.get(item.id);
       return '<li><button type="button" data-kind="asset" data-id="' + esc(item.id) + '">' + esc(item.name) + sub(item.business) + "</button>" +
@@ -204,8 +219,8 @@ function graph(snapshot) {
           finding ? '<button class="graph-mobile-finding" type="button" data-kind="finding" data-id="' + esc(finding.id) + '">' + esc(finding.advisory + " · priority " + finding.risk) + "</button>" : "") +
         "</li>";
     }).join("") + "</ol></div>";
-  return '<div class="panel-top"><div><h2>Dependency impact</h2><p>Trace ' + esc(label.toLowerCase()) + ' evidence to affected services.</p></div>' +
-    '<div class="node-controls"><label class="sr-only" for="graph-filter">Choose ' + label.toLowerCase() + '</label><select id="graph-filter">' + options + "</select></div></div>" +
+  return '<div class="panel-top"><div><h2>Dependency impact</h2><p>Follow a supplier path or inspect an asset and its findings.</p></div>' +
+    '<div class="node-controls"><label class="sr-only" for="graph-filter">Choose a supplier or asset</label><select id="graph-filter">' + options + "</select></div></div>" +
     '<div class="graph"><svg viewBox="0 0 595 ' + height + '" aria-label="' + esc(chosen.name + " dependency graph") +
     '"><defs><pattern id="grid" width="15" height="15" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r=".6" fill="#385444"/></pattern></defs>' +
     '<rect width="595" height="' + height + '" fill="url(#grid)"/>' +
@@ -275,8 +290,12 @@ function inventory(section, snapshot, search) {
     const out = state.changes.filter(matches);
     return [out.length, changesTable(out)];
   }
-  const [records, headers, render] = definitions[section];
-  const out = records.filter(matches);
+  const base = {shadow: "assets", "api-risk": "apis"}[section] || section;
+  const [records, headers, render] = definitions[base];
+  const apiRisk = new Set(section === "api-risk" ? snapshot.findings.filter(item => item.advisory === "POSTURE-API-AUTH")
+    .map(item => item.id.replace("|POSTURE-API-AUTH|", "|")) : []);
+  const out = records.filter(row => matches(row) && (section !== "shadow" || !row.registered) &&
+    (section !== "api-risk" || apiRisk.has(row.id)));
   if (section === "suppliers") {
     return [out.length, ["Vendors / SaaS", "Open-source components"].map(group => {
       const rows = out.filter(item => supplierGroup(item) === group);
@@ -319,7 +338,9 @@ function methodology(snapshot) {
       pct(model.attribution.threshold), "Synthetic ownership") : "") +
     '<section class="panel info"><h2>Applicability and prioritization</h2><p>Product, version range, source confidence, and recorded preconditions determine whether an imported advisory applies. Missing or conflicting evidence stays in Needs review.</p>' +
     '<p>Corroboration uses noisy-OR, 1 − ∏(1 − rᵢ), across distinct source families. Multiple records from the same family count once. Conflicting version evidence caps confidence.</p>' +
-    '<p>Priority out of 100 combines severity (28), EPSS or KEV (20), exposure (18), business criticality (24), and confidence (10). Review-only findings have reduced priority. Missing enrichment is displayed as unavailable.</p></section>' +
+    '<p>Priority out of 100 combines severity (28), EPSS or KEV (20), exposure (18), business criticality (24), and confidence (10). ' +
+    'The factor list shows review adjustments and the 90-point floor for applicable public KEV findings. Results sort by final score. ' +
+    'Missing enrichment is displayed as unavailable.</p></section>' +
     '<section class="panel info"><h2>Monitoring</h2><p>' +
     (hosting ? "The hosted workspace compares consecutive snapshots in this browser tab. The local edition supports folder monitoring." : "The local watcher reads incoming JSON from the evidence folder.") +
     " Consecutive batches show new and changed evidence. A disappearance is flagged only after a complete comparable batch.</p></section></div>";
@@ -333,9 +354,9 @@ function updateInventory() {
 
 function coverage() {
   const tasks = [
-    ["External asset discovery and attribution", ["assets", "infrastructure"], ["engine.py", "attribution.py"],
+    ["External asset discovery and attribution", ["assets", "shadow", "infrastructure"], ["engine.py", "attribution.py"],
       "Reconcile approved registry, DNS, certificate and infrastructure records. Follow shared evidence from a registry asset."],
-    ["Environment classification and API inventory", ["assets", "apis", "evidence", "method"], ["environment.py", "intake.py"],
+    ["Environment classification and API inventory", ["assets", "apis", "api-risk", "evidence", "method"], ["environment.py", "intake.py"],
       "Compare environment tags and model cues. Review observed routes and imported REST, SOAP and GraphQL contracts."],
     ["Technology detection and vulnerability mapping", ["technology", "findings", "changes"], ["engine.py", "intake.py"],
       "Review versions, affected ranges, advisory enrichment and the evidence deciding applicability."],
@@ -425,7 +446,9 @@ function draw() {
       $("origin-label").textContent = workspace === "demo" ? "Synthetic demo" : "Imported records";
       $("page-subtitle").textContent = "Review external exposure, supplier impact, and snapshot changes.";
       content.setAttribute("aria-busy", "true");
-      content.innerHTML = snapshotSkeleton;
+      if (currentSection !== "overview" || workspace !== "demo" || !initialSummary?.isConnected) {
+        content.innerHTML = snapshotSkeleton;
+      }
     }
     return;
   }
@@ -437,9 +460,13 @@ function draw() {
   if (currentSection === "overview") content.innerHTML = overview(snapshot);
   else if (currentSection === "method") content.innerHTML = methodology(snapshot);
   else {
+    const inventoryLinks = {assets: ["shadow", "View shadow assets"], shadow: ["assets", "View all assets"],
+      apis: ["api-risk", "View API risk"], "api-risk": ["apis", "View all API routes"]};
+    const related = inventoryLinks[currentSection];
     content.innerHTML = '<div class="filter"><label for="search">Filter ' + esc(sections[currentSection][0].toLowerCase()) +
       '</label><input id="search" type="search" placeholder="Search records" value="' + esc(archiveSearch) +
-      '"><span id="filter-count" class="filter-count" role="status"></span></div><section class="panel" id="results"></section>';
+      '"><span id="filter-count" class="filter-count" role="status"></span>' +
+      (related ? '<a class="jump" href="#' + related[0] + '">' + related[1] + "</a>" : "") + '</div><section class="panel" id="results"></section>';
     updateInventory();
   }
 }
@@ -485,7 +512,7 @@ function presentDetails(kind, id) {
         "Observed version": item.version || "Unavailable",
         CVSS: numeric(item.cvss), EPSS: pct(item.epss), "In KEV": item.kev == null ? "Unavailable" : item.kev ? "Yes" : "No",
         "Enrichment date": item.score_date || "Unavailable",
-      })) + (Object.keys(item.factors).length ? detailSection("Priority factors before adjustments", facts(item.factors)) : "") +
+      })) + (Object.keys(item.factors).length ? detailSection("Priority factors", facts(item.factors)) : "") +
       detailSection("Remediation", "<p>" + esc(item.action) + "</p>");
   } else if (kind === "asset") {
     title = item.name;
@@ -507,6 +534,13 @@ function presentDetails(kind, id) {
       "<p>" + esc(item.impacts.join(", ")) + "</p>") +
       detailSection("Evidence-backed relationships", itemLinks(snapshot.dependencies.filter(row => row.vendor_id === item.id),
         row => nodeButton(snapshot.attack_paths ? "path" : "asset", snapshot.attack_paths ? row.id : row.asset, row.asset) + sub(row.relation + " · " + row.business)));
+  } else if (kind === "organization") {
+    subtitle = snapshot.label;
+    body = detailSection("Authorized scope", facts({
+      Roots: snapshot.scope.roots.join(", ") || "None",
+      Addresses: snapshot.scope.addresses.join(", ") || "None",
+      Assets: snapshot.assets.length,
+    }));
   } else if (kind === "path") {
     title = item.business;
     subtitle = item.vendor + " → " + item.asset;
