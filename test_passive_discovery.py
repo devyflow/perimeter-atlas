@@ -81,6 +81,32 @@ class PassiveDiscoveryTests(unittest.TestCase):
                     passive_discovery(target, "Synthetic portal", authorized=True, captured=STAMP)
             fetch.assert_not_called()
 
+    def test_malformed_dns_and_ct_rows_preserve_valid_siblings(self):
+        def mixed_rows(url):
+            result = fake_feed(url)
+            if isinstance(result, list):
+                result[:0] = [{"id": "90", "dns_names": [NAME], "not_after": "yesterday"},
+                              {"id": "2" * 33, "dns_names": [NAME], "not_after": STAMP}]
+            else:
+                result["Answer"].insert(0, {"name": NAME, "type": True, "data": "1.1.1.1"})
+            return result
+
+        with patch("collector.fetch_public_json", side_effect=mixed_rows):
+            batch, receipt = passive_discovery(NAME, "Synthetic portal", authorized=True, captured=STAMP)
+        self.assertEqual({"A": 1, "AAAA": 0, "CNAME": 1, "CT": 2}, receipt["records"])
+        self.assertEqual([], receipt["unavailable"])
+        self.assertEqual([], analyze(batch)["quarantined"])
+
+    def test_provider_evidence_error_keeps_other_feeds(self):
+        def failed_ct(url):
+            if urlsplit(url).hostname == "api.certspotter.com":
+                raise EvidenceError("Invalid CT response")
+            return fake_feed(url)
+        with patch("collector.fetch_public_json", side_effect=failed_ct):
+            batch, receipt = passive_discovery(NAME, "Synthetic portal", authorized=True, captured=STAMP)
+        self.assertEqual(["CT"], receipt["unavailable"])
+        self.assertEqual(["dns", "dns"], [row["source"] for row in batch["observations"]])
+
     def test_partial_provider_failure_is_reported_and_empty_collection_rejected(self):
         def only_dns(url):
             if urlsplit(url).hostname == "api.certspotter.com":

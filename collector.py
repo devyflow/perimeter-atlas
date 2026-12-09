@@ -47,7 +47,9 @@ def _dns_records(name, kind, payload):
         raise ValueError("Expected DNS answer records.")
     values = set()
     for row in answers:
-        if not isinstance(row, dict) or host(row.get("name")) != name or row.get("type") != DNS_TYPES[kind]:
+        if not isinstance(row, dict) or type(row.get("type")) is not int or row["type"] != DNS_TYPES[kind]:
+            continue
+        if host(row.get("name")) != name:
             continue
         value = host(row.get("data"))
         if not value or value == name:
@@ -81,9 +83,11 @@ def _certificate_records(name, payload):
         wildcard = name not in names
         if wildcard and "*." + name.partition(".")[2] not in names:
             continue
-        record_id = text(row.get("id"), 32)
-        expiry = text(row.get("not_after"), 45)
-        if not record_id.isdigit():
+        record_id = row.get("id")
+        expiry = row.get("not_after")
+        if not isinstance(record_id, str) or not (record_id.isascii() and record_id.isdigit() and len(record_id) <= 32):
+            continue
+        if not isinstance(expiry, str) or len(expiry) > 45:
             continue
         try:
             timestamp(expiry)
@@ -116,7 +120,7 @@ def passive_discovery(hostname, organization, *, authorized=False, captured=None
     def collect(kind, url, normalize):
         try:
             return normalize(name, fetch_public_json(url))
-        except (OSError, ValueError, RecursionError):
+        except (OSError, ValueError, RecursionError):  # Includes engine.EvidenceError from provider validation.
             unavailable.append(kind)
             return []
 

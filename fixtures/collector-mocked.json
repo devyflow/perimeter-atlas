@@ -2,7 +2,7 @@
   "synthetic": true,
   "provenance": "Retained output from mocked DNS, TCP/TLS, CT and HTTP calls. Mock infrastructure names use reserved domains.",
   "original_collector_sha256": "47d5f4f40dc457d19e42727d2430b92e855a28a6c1eed405ca25c365a94ba517",
-  "collector_sha256": "6fd83891f4f6fcace1eb10435966c7a20d56c6f95490612d259bbbf816d9fc15",
+  "collector_sha256": "fe414275d664d72b0c2ed8dcced539f29730d2c70a605fc5148a571d4beb7d53",
   "batch": {
     "schema": "atlas/v1",
     "organization": "Synthetic Collector QA",
