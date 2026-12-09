@@ -304,10 +304,14 @@ def _store_observation(asset, item, ref, scope):
             products = data.get("products", [])
             product_keys = {canonical_product(value) for value in products[:100]} if isinstance(products, list) else set()
             product_keys.add(canonical_product(data.get("product")))
+            integrity = data.get("subresource_integrity")
+            if type(integrity) is not bool:
+                integrity = False if relation.casefold() == "third-party script (no integrity check)" else None
             _keep_observation(asset["dependency_records"], f"{vendor}|{relation}", {
                 "vendor": vendor, "relation": relation, "category": text(data.get("category"), 60) or "Service",
                 "criticality": score(data.get("criticality"), 1, 5, 3),
                 "products": sorted(product_keys - {""}),
+                "subresource_integrity": integrity,
             }, ref, weight)
     elif kind in ("dns", "certificate", "infrastructure"):
         fields = {
@@ -733,9 +737,11 @@ def _posture_findings(asset, captured):
             "Verify the business need and restrict access to the intended audience.",
             7, environment["confidence"], exposure_refs + environment.get("evidence", asset["evidence"][:1]),
             verdict="Applicable" if environment["model"] == "registry" else "Needs review")
-    if not asset["registered"] and attribution < OWNERSHIP_THRESHOLD:
-        add("POSTURE-SHADOW", "Ownership requires review", "Observed evidence has insufficient corroboration for registry ownership.",
-            "Assign an owner and reconcile the asset with the inventory.", 4, attribution, asset["evidence"])
+    if not asset["registered"]:
+        weak_ownership = attribution < OWNERSHIP_THRESHOLD
+        reason = "Observed evidence has insufficient corroboration for registry ownership." if weak_ownership else "Corroborated observations identify an asset outside the registry."
+        add("POSTURE-SHADOW", "Asset missing from registry", reason,
+            "Assign an owner and reconcile the asset with the inventory.", 4 if weak_ownership else 3, attribution, asset["evidence"])
     if public and re.search(r"\badmin(?:istration|istrative)?\b", asset["type"], re.I):
         add("POSTURE-ADMIN", "Public administrative interface", "The asset is recorded as an administrative interface with public exposure.",
             "Restrict administrative access to an approved identity-aware entry point.", 8, attribution, exposure_refs)
@@ -819,7 +825,7 @@ def _analyze_finished(batch, org, captured, scope, rejected, quarantined, assets
             vendor = vendors.setdefault(key, {
                 "name": dependency["vendor"], "id": key, "category": dependency["category"], "group": group,
                 "assets": set(), "impacts": set(), "evidence": set(), "decisive_evidence": set(),
-                "confidence": 0, "risk": 0, "component_risk": 0,
+                "confidence": 0, "risk": 0, "component_risk": 0, "missing_integrity_count": 0,
             })
             base_risk = int(9 * dependency["criticality"] + 6 * asset["criticality"])
             refs = list(dict.fromkeys(
@@ -845,6 +851,7 @@ def _analyze_finished(batch, org, captured, scope, rejected, quarantined, assets
             vendor["confidence"] = max(vendor["confidence"], dependency["confidence"])
             vendor["risk"] = max(vendor["risk"], base_risk)
             vendor["component_risk"] = max(vendor["component_risk"], component_risk)
+            vendor["missing_integrity_count"] += int(dependency.get("subresource_integrity") is False)
     findings.sort(key=lambda item: (-item["risk"], not item.get("urgent", False), item["id"]))
     third_parties = []
     for vendor in vendors.values():

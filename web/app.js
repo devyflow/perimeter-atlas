@@ -283,7 +283,8 @@ function inventory(section, snapshot, search) {
       item.verdict === "Not applicable" ? "—" : riskGrade(item.risk),
       esc(pct(item.confidence)) + sub(item.evidence.length + " signals")]],
     suppliers: [snapshot.third_parties, ["Supplier", "Services", "Business impact", "Dependency risk"], item => [
-      nodeButton("vendor", item.id, item.name) + sub(item.category), esc(item.assets.length + " linked assets"),
+      nodeButton("vendor", item.id, item.name) + sub(item.category) +
+        (item.missing_integrity_count ? pill(item.missing_integrity_count + " without script integrity", "amber") : ""), esc(item.assets.length + " linked assets"),
       esc(item.impacts.join(", ")), riskGrade(item.risk) + sub(pct(item.confidence) + " confidence")]],
   };
   if (section === "changes") {
@@ -533,7 +534,8 @@ function presentDetails(kind, id) {
     body = detailSection("Dependency impact", facts({Risk: item.risk + " / 100", "Linked assets": item.assets.length}) +
       "<p>" + esc(item.impacts.join(", ")) + "</p>") +
       detailSection("Evidence-backed relationships", itemLinks(snapshot.dependencies.filter(row => row.vendor_id === item.id),
-        row => nodeButton(snapshot.attack_paths ? "path" : "asset", snapshot.attack_paths ? row.id : row.asset, row.asset) + sub(row.relation + " · " + row.business)));
+        row => nodeButton(snapshot.attack_paths ? "path" : "asset", snapshot.attack_paths ? row.id : row.asset, row.asset) +
+          sub(row.relation + " · " + row.business) + (row.subresource_integrity === false ? pill("Missing subresource integrity", "amber") : "")));
   } else if (kind === "organization") {
     subtitle = snapshot.label;
     body = detailSection("Authorized scope", facts({

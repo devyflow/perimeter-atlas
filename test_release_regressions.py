@@ -103,3 +103,26 @@ class ReleaseRegressions(unittest.TestCase):
                                                     "exposure": "Public", "documented": documented, "auth": auth}, "gateway")
                 findings = analyze(batch(endpoint))["findings"]
                 self.assertEqual(expected, any(item["advisory"] == "POSTURE-API-AUTH" for item in findings))
+
+    def test_script_integrity_flag_uses_imported_evidence(self):
+        missing = observation("dependency", {"vendor": "Example CDN", "relation": "Third-party script", "subresource_integrity": False})
+        other = observation("dependency", {"vendor": "Example CDN", "relation": "Hosts static media"})
+        snapshot = analyze(batch(missing, other))
+        supplier, = snapshot["third_parties"]
+        self.assertEqual(1, supplier["missing_integrity_count"])
+        edge = next(row for row in snapshot["dependencies"] if row["relation"] == "Third-party script")
+        self.assertIs(False, edge["subresource_integrity"])
+        self.assertIn("OBS-001", edge["evidence"])
+
+    def test_corroborated_unregistered_asset_remains_a_shadow_posture_finding(self):
+        unregistered = "shadow.example.test"
+        endpoint = {"path": "/sample", "protocol": "REST", "method": "GET", "exposure": "Public", "auth": "OAuth2"}
+        observations = (observation("endpoint", endpoint, "gateway", unregistered),
+                        observation("profile", {"exposure": "Public"}, "cloud", unregistered),
+                        observation("dns", {"type": "A", "value": "203.0.113.10"}, "dns", unregistered))
+        snapshot = analyze(batch(*observations))
+        asset = next(row for row in snapshot["assets"] if row["id"] == unregistered)
+        self.assertEqual("Corroborated shadow", asset["attribution"]["status"])
+        findings = [row for row in snapshot["findings"] if row["asset"] == unregistered and row["advisory"] == "POSTURE-SHADOW"]
+        self.assertEqual(1, len(findings))
+        self.assertTrue(findings[0]["evidence"])
