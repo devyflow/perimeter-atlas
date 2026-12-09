@@ -20,7 +20,6 @@ RELEASE_FILES = {
     "hosting/hosted.js": "public/hosted.js",
     "web/app.js": "public/app.js",
     "web/intake.js": "public/intake.js",
-    "web/style.css": "public/style.css",
     "web/favicon.svg": "public/favicon.svg",
 }
 
@@ -57,10 +56,13 @@ def stage(target):
         shutil.copyfile(source, output)
     template = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
     marker = '  <script src="/app.js" defer></script>'
-    if template.count(marker) != 1:
-        raise ValueError("Could not locate the application script in the static template.")
+    stylesheet_link = '<link rel="stylesheet" href="/style.css">'
+    if template.count(marker) != 1 or template.count(stylesheet_link) != 1:
+        raise ValueError("Could not locate the assets in the static template.")
+    css = (ROOT / "web" / "style.css").read_text(encoding="utf-8")
     demo = demo_views()
     index = template.replace(marker, '  <script src="/hosted.js" defer></script>\n' + marker)
+    index = index.replace(stylesheet_link, f"<style>\n{css}\n</style>")
     index = index.replace("<!-- atlas-demo-preload -->",
                           '<link rel="preload" href="/demo.json" as="fetch" crossorigin="anonymous">')
     index = index.replace("<!-- atlas-demo-summary -->", initial_summary(demo["initial"]["snapshot"]))

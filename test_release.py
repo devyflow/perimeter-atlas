@@ -51,6 +51,9 @@ class ReleaseTests(unittest.TestCase):
             self.assertIn('id="initial-demo-summary"', first_paint)
             self.assertIn('rel="preload" href="/demo.json" as="fetch"', first_paint)
             self.assertIn("public/favicon.svg", names)
+            self.assertIn("<style>\n", first_paint)
+            self.assertNotIn('href="/style.css"', first_paint)
+            self.assertNotIn("public/style.css", names)
             views = json.loads((output / "public" / "demo.json").read_text(encoding="utf-8"))
         self.assertEqual({"initial", "followup"}, set(views))
         for view in views.values():
