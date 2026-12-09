@@ -1,1 +1,2 @@
 collector.py text eol=lf
+docs/evidence/2026-12-09-discovery.json -text

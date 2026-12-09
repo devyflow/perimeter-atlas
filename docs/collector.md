@@ -12,6 +12,16 @@ The collector requests A, AAAA and CNAME records from Google Public DNS and one 
 
 The capture is a partial batch with a discovery receipt. The receipt counts retained records and lists unavailable feeds separately. Open it with **Import evidence** to create a separate snapshot. The dashboard and hosted application analyze uploaded evidence. Collection runs from the local command line. [Google Public DNS API](https://developers.google.com/speed/public-dns/docs/doh/json) · [Cert Spotter CT Search API](https://sslmate.com/help/reference/ct_search_api_v1)
 
+## Replay the published validation
+
+The [dated discovery bundle](evidence/2026-12-09-discovery.json) is the original non-synthetic capture. From the repository root, this exact command prints the receipt, including its `validation` block and the SHA-256 of the committed file.
+
+~~~powershell
+python -B tools/verify_release.py --discovery-proof
+~~~
+
+The command imports that file twice into a fresh temporary database, reads the import timeline, and counts accepted observations and provider records from the snapshot. It also reads the hosting, ownership and exposure fields from that asset. The normal release verifier compares the entire result with the [published receipt](../web/discovery-proof.json). Replay uses no provider requests.
+
 ## Retained archives
 
 1. Check that the file declares atlas/v1, the organization, authorized scope, a capture time with a timezone, and an observations array.

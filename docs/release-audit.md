@@ -17,7 +17,7 @@ On 9 December 2026 at **13:48:48 IST** (08:18:48 UTC), the collector queried pub
 | Hosting and ownership | Reopening the saved snapshot and reimporting the captured batch both report hosting provider Vercel from the project hostname, owner Unassigned, status Review ownership and exposure Unknown. All three CT records have wildcard coverage. They provide no project ownership link. |
 | Capture integrity | SHA-256 470c0bc52706422c8b162411ea0870a60c55c5481540a3882401edbf6835c1cc. |
 
-The public demo publishes the [summary receipt](../web/discovery-proof.json). The raw capture and verification database were retained locally. The live proof is independent of the synthetic Northstar dataset. [Round 2 guide](https://perimeter-atlas-round2.vercel.app/#guide) · [Google Public DNS API](https://developers.google.com/speed/public-dns/docs/doh/json) · [Cert Spotter CT Search API](https://sslmate.com/help/reference/ct_search_api_v1)
+The public demo publishes the summary receipt. The dated non-synthetic bundle can be imported or replayed offline. The verification database is local, and the Northstar walkthrough uses a separate synthetic dataset. [Capture](evidence/2026-12-09-discovery.json) · [Summary receipt](../web/discovery-proof.json) · [Replay command](collector.md#replay-the-published-validation) · [Round 2 guide](https://perimeter-atlas-round2.vercel.app/#guide)
 
 To repeat the check against the same approved hostname:
 

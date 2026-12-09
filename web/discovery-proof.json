@@ -16,7 +16,10 @@
     "excluded": 0,
     "quarantined": 0,
     "snapshots": 1,
-    "exposure": "Unknown"
+    "exposure": "Unknown",
+    "hosting_provider": "Vercel",
+    "ownership": "Review ownership",
+    "owner": "Unassigned"
   },
   "bundle_sha256": "470c0bc52706422c8b162411ea0870a60c55c5481540a3882401edbf6835c1cc"
 }

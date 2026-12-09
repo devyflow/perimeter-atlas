@@ -5,10 +5,17 @@ from unittest.mock import patch
 from atlas import fixture
 from collector import archive_batch
 from engine import EvidenceError, analyze
-from tools.verify_release import CHECKS, verify_snapshot
+from tools.verify_release import CHECKS, discovery_proof, verify_snapshot
 
 
 class ReleaseVerifierTests(unittest.TestCase):
+    def test_dated_capture_replays_vercel_hosting_and_unverified_ownership(self):
+        proof = discovery_proof()
+        self.assertEqual({"observations": 5, "excluded": 0, "quarantined": 0, "snapshots": 1, "exposure": "Unknown",
+                          "hosting_provider": "Vercel", "ownership": "Review ownership", "owner": "Unassigned"},
+                         proof["validation"])
+        self.assertEqual(3, proof["wildcard_certificates"])
+
     def test_invariants_and_archive_validation_are_offline(self):
         with patch("socket.socket", side_effect=AssertionError("Network access is forbidden")):
             for label, check in CHECKS.items():

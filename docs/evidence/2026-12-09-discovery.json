@@ -1,0 +1,93 @@
+{
+  "batch": {
+    "schema": "atlas/v1",
+    "organization": "Perimeter Atlas",
+    "label": "Live public DNS and CT evidence",
+    "captured": "2026-12-09T08:18:48Z",
+    "scope": {
+      "roots": [
+        "perimeter-atlas-round2.vercel.app"
+      ],
+      "addresses": []
+    },
+    "completeness": "partial",
+    "observations": [
+      {
+        "source": "dns",
+        "kind": "dns",
+        "subject": "perimeter-atlas-round2.vercel.app",
+        "at": "2026-12-09T08:18:48Z",
+        "evidence": "Google Public DNS returned a A record for perimeter-atlas-round2.vercel.app.",
+        "data": {
+          "type": "A",
+          "value": "216.198.79.67",
+          "provider": "Google Public DNS"
+        }
+      },
+      {
+        "source": "dns",
+        "kind": "dns",
+        "subject": "perimeter-atlas-round2.vercel.app",
+        "at": "2026-12-09T08:18:48Z",
+        "evidence": "Google Public DNS returned a A record for perimeter-atlas-round2.vercel.app.",
+        "data": {
+          "type": "A",
+          "value": "64.29.17.67",
+          "provider": "Google Public DNS"
+        }
+      },
+      {
+        "source": "certificate",
+        "kind": "certificate",
+        "subject": "perimeter-atlas-round2.vercel.app",
+        "at": "2026-12-09T08:18:48Z",
+        "evidence": "Cert Spotter public CT metadata lists a wildcard covering the hostname. Service reachability is unverified.",
+        "data": {
+          "record_id": "certspotter:18837525583",
+          "expires": "2027-03-05T18:42:40Z",
+          "coverage": "wildcard",
+          "issuer": "Google Trust Services"
+        }
+      },
+      {
+        "source": "certificate",
+        "kind": "certificate",
+        "subject": "perimeter-atlas-round2.vercel.app",
+        "at": "2026-12-09T08:18:48Z",
+        "evidence": "Cert Spotter public CT metadata lists a wildcard covering the hostname. Service reachability is unverified.",
+        "data": {
+          "record_id": "certspotter:18089628257",
+          "expires": "2027-01-29T11:46:09Z",
+          "coverage": "wildcard",
+          "issuer": "Google Trust Services"
+        }
+      },
+      {
+        "source": "certificate",
+        "kind": "certificate",
+        "subject": "perimeter-atlas-round2.vercel.app",
+        "at": "2026-12-09T08:18:48Z",
+        "evidence": "Cert Spotter public CT metadata lists a wildcard covering the hostname. Service reachability is unverified.",
+        "data": {
+          "record_id": "certspotter:18053837747",
+          "expires": "2027-01-27T13:39:48Z",
+          "coverage": "wildcard",
+          "issuer": "Google Trust Services"
+        }
+      }
+    ]
+  },
+  "discovery": {
+    "hostname": "perimeter-atlas-round2.vercel.app",
+    "captured": "2026-12-09T08:18:48Z",
+    "records": {
+      "A": 2,
+      "AAAA": 0,
+      "CNAME": 0,
+      "CT": 3
+    },
+    "unavailable": [],
+    "wildcard_certificates": 3,
+    "target_requests": 0
+  }
+}

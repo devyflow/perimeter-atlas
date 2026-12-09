@@ -2,6 +2,7 @@
 
 import hashlib
 import ipaddress
+import json
 import re
 import sys
 import tempfile
@@ -149,11 +150,46 @@ def verify_collector():
     require(payload == regenerate(), "Collector fixture differs from its archive. Run python -B tools/regen_collector_fixture.py.")
 
 
+def discovery_proof():
+    path = ROOT / "docs/evidence/2026-12-09-discovery.json"
+    bundle = read_evidence(path)
+    receipt = bundle["discovery"]
+    with tempfile.TemporaryDirectory() as directory:
+        store = Snapshots(Path(directory) / "discovery.sqlite3")
+        require(store.add(bundle)["created"] and not store.add(bundle)["created"], "Discovery import must be idempotent")
+        view = store.state("import")
+    snapshot = view["snapshot"]
+    asset, = snapshot["assets"]
+    require(asset["id"] == receipt["hostname"] and snapshot["captured"] == receipt["captured"], "Discovery subject or date mismatch")
+    counts = dict.fromkeys(("A", "AAAA", "CNAME", "CT"), 0)
+    wildcards = 0
+    for row in snapshot["infrastructure"]:
+        if row["kind"] == "dns":
+            counts[row["type"]] += 1
+        elif row["kind"] == "certificate":
+            counts["CT"] += 1
+            wildcards += row.get("coverage") == "wildcard"
+    require(counts == receipt["records"] and wildcards == receipt["wildcard_certificates"], "Provider record count mismatch")
+    validation = {
+        "observations": sum(ref.startswith("OBS-") for ref in snapshot["evidence"]),
+        "excluded": snapshot["excluded"], "quarantined": len(snapshot["quarantined"]), "snapshots": len(view["timeline"]),
+        "exposure": asset["exposure"], "hosting_provider": asset["hosting_provider"], "ownership": asset["attribution"]["status"],
+        "owner": asset["owner"],
+    }
+    return {"source": "public-dns-and-ct", **receipt, "validation": validation,
+            "bundle_sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
+
+
+def verify_discovery_proof():
+    require(discovery_proof() == read_evidence(ROOT / "web/discovery-proof.json"), "Published discovery receipt differs from capture replay")
+
+
 CHECKS = {
     "Fixture provenance, scope, IDs, paths, score math, determinism and idempotence": verify_fixtures,
     "Synthetic demo flags and impact ordering": verify_demo,
     "Malformed row quarantine": verify_quarantine,
     "Offline collector SHA and fixture regeneration": verify_collector,
+    "Dated discovery bundle, attribution and import receipt": verify_discovery_proof,
 }
 
 
@@ -173,4 +209,7 @@ def main():
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--discovery-proof"]:
+        print(json.dumps(discovery_proof(), indent=2))
+        sys.exit(0)
     sys.exit(main())

@@ -437,6 +437,8 @@ async function showDiscoveryProof() {
         "Public CT issuances": dns.CT + " · " + proof.wildcard_certificates + " wildcard",
         "Atlas import": validation.observations + " accepted · " + validation.excluded + " excluded · " + validation.quarantined + " quarantined",
         "Service exposure": validation.exposure,
+        "Hosting provider (hostname)": validation.hosting_provider,
+        Ownership: validation.ownership + " · " + validation.owner,
         "Direct requests to the hostname": proof.target_requests,
       });
   } catch {
