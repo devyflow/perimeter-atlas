@@ -21,7 +21,7 @@ class CollectorContractTests(unittest.TestCase):
         self.assertEqual({"legacy.example.test", "private.example.test", "service.example.test"}, set(assets))
         self.assertTrue(assets["legacy.example.test"]["historical_only"])
         self.assertTrue(assets["private.example.test"]["historical_only"])
-        self.assertEqual("Development", assets["service.example.test"]["environment"]["label"])
+        self.assertEqual("Unclassified", assets["service.example.test"]["environment"]["label"])
         self.assertEqual({"Stripe", "Vercel"}, {party["name"] for party in result["third_parties"]})
         endpoint, = result["endpoints"]
         self.assertEqual(("/inventory", "Documented only", "Unknown"), (endpoint["path"], endpoint["basis"], endpoint["exposure"]))
@@ -67,9 +67,9 @@ class CollectorContractTests(unittest.TestCase):
             self.assertEqual(imported["id"], snapshot["id"])
             self.assertTrue(store.state("demo")["snapshot"]["demo"])
         observed, = snapshot["assets"]
-        self.assertEqual("Development", observed["environment"]["label"])
+        self.assertEqual("Unclassified", observed["environment"]["label"])
         self.assertIn("OBS-004", observed["environment"]["evidence"])
         self.assertEqual("ubuntu", observed["components"][0]["qualifier"])
         finding = next(row for row in snapshot["findings"] if row["advisory"] == "DEMO-APACHE")
         self.assertEqual(("Needs review", "distro may backport fixes"), (finding["verdict"], finding["reason"]))
-        self.assertEqual(["OBS-005"], finding["decisive_evidence"])
+        self.assertEqual(["OBS-005", "ADV-001"], finding["decisive_evidence"])

@@ -21,20 +21,28 @@ CUES = {
     "Sandbox": ("sandbox", "lab", "playground", "trial", "demo"),
 }
 WORD = re.compile(r"[a-z]+")
+CUE_WORDS = frozenset(word for cues in CUES.values() for word in cues)
 HINTS = {"staging_tls": "Let's Encrypt staging issuer", "noindex_header": "X-Robots-Tag noindex", "basic_auth": "HTTP Basic authentication"}
 
 
 def _features(name, context):
-    words = set(WORD.findall(name.casefold()))
-    words.update(WORD.findall(context.get("page_title", "").casefold()))
+    hostname = set(WORD.findall(name.casefold()))
+    title = set(WORD.findall(context.get("page_title", "").casefold()))
+    words = hostname | title
+    metadata_cues = int(bool(title & CUE_WORDS))
     issuer = context.get("issuer", "").casefold().replace("’", "'")
     if "staging" in issuer and ("let's encrypt" in issuer or "letsencrypt" in issuer):
         words.add("staging_tls")
+        metadata_cues += 1
+    header_cue = False
     if re.search(r"\bnoindex\b", context.get("x_robots_tag", ""), re.I):
         words.add("noindex_header")
+        header_cue = True
     if context.get("basic_auth") is True:
         words.add("basic_auth")
-    return words
+        header_cue = True
+    corroborated = bool(hostname & CUE_WORDS) or metadata_cues + int(header_cue) >= 2
+    return words, corroborated
 
 
 def _synthetic_rows():
@@ -64,14 +72,15 @@ def _synthetic_rows():
 
 def _train(rows):
     counts = {label: Counter() for label in ENVIRONMENTS}
-    for _, label, words in rows:
+    for _, label, (words, _) in rows:
         counts[label].update(words)
     vocabulary = set().union(*counts.values())
     denominators = {label: sum(inventory.values()) + len(vocabulary) for label, inventory in counts.items()}
     return counts, vocabulary, denominators
 
 
-def _predict(words, model):
+def _predict(features, model):
+    words, corroborated = features
     counts, vocabulary, denominators = model
     available = words & vocabulary
     if not available:
@@ -82,6 +91,8 @@ def _predict(words, model):
     }
     highest = max(log_scores, key=log_scores.get)
     confidence = round(1 / sum(math.exp(value - log_scores[highest]) for value in log_scores.values()), 3)
+    if not corroborated:
+        return UNKNOWN, min(confidence, THRESHOLD - .01), sorted(available)
     return highest if confidence >= THRESHOLD else UNKNOWN, confidence, sorted(available)
 
 

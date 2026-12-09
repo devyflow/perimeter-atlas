@@ -523,7 +523,8 @@ def analyze(batch):
         evidence[ref] = _observation_evidence(row, ref, captured)
         asset = assets.setdefault(subject, _new_asset(subject))
         asset["sources"].add(row["source"])
-        asset["historical_only"] &= row["source"] == "historical_dns"
+        certificate_only = row["kind"] == "certificate" and not row["data"].get("tls")
+        asset["historical_only"] &= row["source"] == "historical_dns" or certificate_only
         asset["evidence"].append(ref)
         _store_observation(asset, row, ref, scope)
     _import_boms(batch, assets, scope, evidence, captured)
@@ -579,6 +580,8 @@ def _advisories(batch, evidence, captured):
         }, ref, captured)
         legacy_range = {key: row.get(key, "") for key in ("lower", "upper", "exact")}
         ranges = rows(row, "ranges", 32) if "ranges" in row else [legacy_range]
+        if not ranges:
+            raise EvidenceError(f"Advisory {identifier} must declare at least one affected range.")
         clause = {
             "ranges": [{
                 **{key: text(interval.get(key), 64) for key in ("lower", "upper", "exact")},
@@ -606,7 +609,7 @@ def _advisories(batch, evidence, captured):
     return result.values()
 
 
-def _range_match(seen, version, interval):
+def _range_match(seen, version, qualifier, interval):
     exact, lower, upper = (normalized_version(interval[key]) for key in ("exact", "lower", "upper"))
     inclusive_lower, inclusive_upper = (interval[key] for key in ("lower_inclusive", "upper_inclusive"))
     invalid = any(interval[key] and part is None for key, part in (("exact", exact), ("lower", lower), ("upper", upper)))
@@ -614,11 +617,13 @@ def _range_match(seen, version, interval):
         return None
     if lower and upper and (lower > upper or (lower == upper and not (inclusive_lower and inclusive_upper))):
         return None
-    if any(seen == part and _version_parts(interval[key])[1] and version.casefold() != interval[key].casefold()
+    if exact and seen != exact or lower and seen < lower or upper and seen > upper:
+        return False
+    if any(seen == part and version.casefold() != interval[key].casefold()
+           and (qualifier or _version_parts(interval[key])[1])
            for key, part in (("exact", exact), ("lower", lower), ("upper", upper))):
         return None
-    return not (exact and seen != exact or lower and (seen < lower or seen == lower and not inclusive_lower)
-                or upper and (seen > upper or seen == upper and not inclusive_upper))
+    return not (lower == seen and not inclusive_lower or upper == seen and not inclusive_upper)
 
 
 def _applicability(asset, component, advisory):
@@ -634,15 +639,16 @@ def _clause_applicability(asset, component, advisory):
     seen = normalized_version(component["version"])
     if component["conflict"]:
         return "Needs review", "Inventory sources report conflicting versions.", component["evidence"]
-    if PRERELEASE.search(component["qualifier"]):
-        return "Needs review", "Pre-release version requires vendor-specific interpretation.", component["decisive_evidence"]
-    if DISTRO.search(component["qualifier"]):
-        return "Needs review", "distro may backport fixes", component["decisive_evidence"]
-    matches = [_range_match(seen, component["version"], interval) for interval in advisory["ranges"]] if seen is not None else []
-    if True not in matches:
-        if not matches or None in matches:
-            return "Needs review", "Version or advisory range requires vendor-specific interpretation.", version_refs
+    qualifier = component["qualifier"]
+    matches = [_range_match(seen, component["version"], qualifier, interval) for interval in advisory["ranges"]] if seen is not None else []
+    if matches and all(match is False for match in matches):
         return "Not applicable", "Observed version falls outside the recorded affected ranges.", version_refs
+    if PRERELEASE.search(qualifier):
+        return "Needs review", "Pre-release version requires vendor-specific interpretation.", version_refs
+    if DISTRO.search(qualifier):
+        return "Needs review", "distro may backport fixes", version_refs
+    if True not in matches:
+        return "Needs review", "Version or advisory range requires vendor-specific interpretation.", version_refs
     missing, weak, fact_refs = [], [], []
     for fact, expected in advisory["requires"].items():
         if fact not in asset["facts"]:
@@ -650,12 +656,12 @@ def _clause_applicability(asset, component, advisory):
             continue
         fact_ref = asset["fact_evidence"][fact]
         fact_refs.append(fact_ref)
-        if asset["facts"][fact] != expected:
-            if asset["fact_strength"][fact] >= .80:
-                return "Not applicable", f"Required applicability condition {fact} is explicitly absent.", [fact_ref, *advisory["evidence"]]
+        if asset["fact_strength"][fact] < .80:
             weak.append(fact)
+        elif asset["facts"][fact] != expected:
+            return "Not applicable", f"Required applicability condition {fact} is explicitly absent.", [fact_ref, *advisory["evidence"]]
     if weak:
-        return "Needs review", "Contrary evidence below the reliability threshold for " + ", ".join(weak) + ".", fact_refs + version_refs
+        return "Needs review", "Missing reliable context for " + ", ".join(weak + missing) + ".", fact_refs + version_refs
     if missing:
         return "Needs review", "Missing context for " + ", ".join(missing) + ".", version_refs + fact_refs
     if component["confidence"] < .72:
@@ -673,10 +679,19 @@ def _priority(asset, component, advisory, verdict):
         "Business criticality": 24 * asset["criticality"] / 5,
         "Evidence confidence": 10 * min(asset["attribution"]["confidence"], component["confidence"]),
     }
-    total = sum(parts.values()) * (.71 if verdict == "Needs review" else 1)
+    total = sum(parts.values())
+    if verdict == "Needs review":
+        parts["Review adjustment"] = -.29 * total
+        total += parts["Review adjustment"]
     if verdict == "Applicable" and advisory["kev"] is True and asset["exposure"] == "Public":
-        total = max(90, total)
-    return round(total), {label: round(points, 1) for label, points in parts.items()}
+        if total < 90:
+            parts["Public KEV floor"] = 90 - total
+            total = 90
+    displayed = {label: round(points, 1) for label, points in parts.items()}
+    rounded = round(total)
+    if adjustment := round(rounded - sum(displayed.values()), 1):
+        displayed["Score rounding"] = adjustment
+    return rounded, displayed
 
 
 def _auth_state(value):
@@ -743,11 +758,13 @@ def _posture_findings(asset, captured):
                 "Require TLS 1.2 or newer and confirm the service configuration.", 6, row["confidence"], row["evidence"], row["id"])
     for route in asset["endpoints"]:
         auth = _auth_state(route["auth"])
-        if route["observed"] and not route["documented"] and auth in {"none", "unknown"}:
-            add("POSTURE-API-AUTH", "Undocumented endpoint with no or unknown authentication",
-                f"{route['method']} {route['path']} is observed without a contract. Authentication is {route['auth'].lower()}.",
+        if route["observed"] and (not route["documented"] or auth == "none"):
+            status = "has documented evidence" if route["documented"] else "is observed without a contract"
+            title = "Observed unauthenticated endpoint" if auth == "none" else "Undocumented observed endpoint"
+            add("POSTURE-API-AUTH", title,
+                f"{route['method']} {route['path']} {status}. Authentication is {route['auth'].lower()}.",
                 "Document the route and verify its intended authentication policy.", 7, route["confidence"], route["evidence"], route["id"],
-                verdict="Applicable" if auth == "none" else "Needs review", exposure=route["exposure"])
+                verdict="Needs review" if auth == "unknown" else "Applicable", exposure=route["exposure"])
         if route["observed"] and route["exposure"] == "Public" and re.search(r"(?:^|/)admin(?:/|$)", route["path"], re.I):
             add("POSTURE-ADMIN", "Public administrative interface", f"An observation marks {route['path']} as public.",
                 "Restrict administrative access to an approved identity-aware entry point.", 8, route["confidence"],
@@ -828,7 +845,7 @@ def _analyze_finished(batch, org, captured, scope, rejected, quarantined, assets
             vendor["confidence"] = max(vendor["confidence"], dependency["confidence"])
             vendor["risk"] = max(vendor["risk"], base_risk)
             vendor["component_risk"] = max(vendor["component_risk"], component_risk)
-    findings.sort(key=lambda item: (not item.get("urgent", False), -item["risk"], item["id"]))
+    findings.sort(key=lambda item: (-item["risk"], not item.get("urgent", False), item["id"]))
     third_parties = []
     for vendor in vendors.values():
         for key in ("assets", "impacts", "evidence", "decisive_evidence"):

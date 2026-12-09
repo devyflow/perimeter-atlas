@@ -41,8 +41,8 @@ class CorrectnessTests(unittest.TestCase):
 
     def test_environment_metadata_abstention_and_cross_validation(self):
         self.assertEqual("UAT", classify_environment("stg12-edge")["label"])
-        self.assertEqual("UAT", classify_environment("endpoint", context={"issuer": "(STAGING) Let's Encrypt"})["label"])
-        self.assertEqual("Development", classify_environment("echo-97", context={"page_title": "Developer Console"})["label"])
+        self.assertEqual("UAT", classify_environment("endpoint", context={"issuer": "(STAGING) Let's Encrypt", "page_title": "Staging console"})["label"])
+        self.assertEqual("Development", classify_environment("dev-echo-97", context={"page_title": "Developer Console"})["label"])
         self.assertEqual("Unclassified", classify_environment("local-build")["label"])
         signals = classify_environment("test99", context={"x_robots_tag": "noindex", "basic_auth": True})["signals"]
         self.assertIn("X-Robots-Tag noindex", signals)
