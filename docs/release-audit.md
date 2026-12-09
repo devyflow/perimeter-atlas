@@ -12,7 +12,7 @@ The audit covers the evidence import and analysis release. Collector safety item
 | Standard library and offline tests | Done | AST import inventory and unit tests with sockets blocked in the verifier. | fe14769 |
 | Tests on Python 3.10 and newest installed | Done | Baseline CI passed all 36 tests on 3.10 and 3.14. The corrected release has 57 offline tests. | a1e1e83 |
 | Tracked secrets and data | Done | Restricted-path and token-pattern checks returned no matches. | 7440612 |
-| Throttled live first paint and console | Fixed now | Build injects real synthetic metrics and preloads the demo JSON. Dedicated favicon is served locally and on Vercel. Final production measurements are below. | 119c1b7 |
+| Throttled live first paint and console | Fixed now | Synthetic metrics and the intake introduction render from HTML. The build embeds its stylesheet and serves the favicon. The final mobile run showed the Overview metrics in 0.79 s and the interactive intake form in 0.74 s. | 2878b9b |
 | Fresh local walkthrough | Done | Start demo → payment finding → shadow assets → API risk → PillarPay → replay → patched finding → restart → wrapper import. | 119c1b7 |
 | Every entity has valid evidence | Fixed now | verify_snapshot checks all seven inventories and any decisive references. | fe14769 |
 | Valid confidence and risk values | Fixed now | verify_snapshot checks confidence bounds, integer risk, factor totals, and zero-risk exclusions with reasons. | fe14769 |
@@ -85,7 +85,7 @@ The audit covers the evidence import and analysis release. Collector safety item
 | Optional document endpoint requests | Partial | The retained fixture includes a mocked contract observation. Document analysis is available through file import. The offline formatter issues no requests. | fe14769 |
 | Partial output and CT failure fallback | Partial | archive_batch always produces a partial batch. CT availability and live fallback are outside this release. | fe14769 |
 | Banner reliability and corroboration | Done | test_only_distinct_source_families_increase_confidence. A single nominal HTTP metadata observation leaves the finding in review. | 240d816 |
-| Synthetic-only Vercel staging | Done | test_vercel_stage_contains_only_synthetic_demo_data verifies manifest, skeleton, first paint and flags. | 119c1b7 |
+| Synthetic-only Vercel staging | Done | test_vercel_stage_contains_only_synthetic_demo_data verifies manifest, skeleton, first paint, embedded styles and flags. | 2878b9b |
 | Stateless hosted import, size caps, and retention | Done | test_hosted_handler_unwraps_batch_and_normalizes_snapshot_id, scoped intake tests, and README. The handler and browser session own analysis and imported history respectively. | e4e1e03 |
 | README walkthrough, architecture, screenshot and coverage | Done | README and Coverage. Six task rows and eleven platform components link to screens and source. | 119c1b7 |
 | Collector documentation | Fixed now | Offline usage, permission, retained data and upstream boundary are documented in docs/collector.md. | This audit |
@@ -128,6 +128,8 @@ Use a fresh browser context at 375 px with cache disabled, 150 ms emulated laten
 ## Release evidence and remaining limits
 
 - The corrected unit suite passed 57 tests locally on Python 3.14.3. The standalone verifier passed all checks and the fixture regeneration check matched. Existing model expectations now check corroborated inputs or abstention from a lone title. The collector applicability assertion now cites both the observed version and the advisory range.
-- The staged browser check showed the first synthetic metrics in 1.93 s and the intake form in 1.24 s. The queue became interactive after 3.59 s in this local throttled run. First-content timing and interaction readiness are reported separately.
+- The production code is commit 2878b9b78dafb438f60025758cf8460791de3e39. Both Python matrix jobs passed the unit suite and standalone invariants before deployment. [GitHub Actions](https://github.com/devyflow/perimeter-atlas/actions/runs/48243076272) · [Vercel deployment](https://vercel.com/idevyanshv-4354s-projects/perimeter-atlas-round2/77d7RPeL3oRbGvfVLqQBwsWgx2PX)
+- The final production run at 375 px with the documented throttle showed initial Overview metrics in 0.79 s, an interactive queue in 1.87 s and the intake form in 0.74 s. The static intake introduction was also visible with JavaScript disabled. An earlier release measured 2.12 s for the Overview, and an intake run before the static introduction took 3.42 s. These are observed timings under emulation.
+- The production browser walkthrough passed with no console errors. A fresh tab accepted the wrapped collector fixture directly and displayed Stripe's imported missing-integrity flag. Hosted sample preview and save also passed. [Public demo](https://perimeter-atlas-round2.vercel.app/)
 - No live-domain collector run was performed for this release. Use the offline fixture and dashboard walkthrough as the demonstration evidence.
 - The synthetic model evaluation describes fixture performance. Real environment labels and operational calibration require independent evidence.
