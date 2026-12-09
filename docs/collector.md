@@ -36,7 +36,7 @@ python -B collector.py fixtures/collector-mocked.json --authorized --out reviewe
 python -B tools/regen_collector_fixture.py --check
 ~~~
 
-The [mocked collector fixture](../fixtures/collector-mocked.json) derives from a retained export produced with synthetic DNS, certificate-transparency, TLS and HTTP responses. The mock CNAME uses a reserved example domain. The archived source digest identifies the earlier mocked run, and the collector digest binds the fixture to the offline formatter in this repository. The tests check fixture regeneration, provenance, scope and offline import on a timeline separate from the demo.
+The [mocked collector fixture](../fixtures/collector-mocked.json) derives from a retained export produced with synthetic DNS, certificate-transparency, TLS and HTTP responses. The mock CNAME uses a reserved example domain. The archived source digest identifies the earlier mocked run. A second digest identifies the collector revision that validated the archive. The tests check fixture regeneration, provenance, scope and offline import on a timeline separate from the demo.
 
 The retained synthetic archive records the known demonstration title and distro qualifier in structured fields. Provide page_title on profile observations and qualifier on component observations when these facts are available. The evidence summary is display text.
 

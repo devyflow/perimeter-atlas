@@ -8,7 +8,14 @@ Perimeter Atlas reconciles authorized external-asset evidence, applicability fin
 
 The hosted demo starts with synthetic snapshots. A stateless Vercel function processes each upload. The app keeps the analyzed history in the visitor’s browser tab and uses no server-side snapshot database. The local edition keeps imported history in SQLite and watches the local inbox.
 
-The **Live discovery proof** on [How it works](https://perimeter-atlas-round2.vercel.app/#guide) shows the dated public DNS and certificate-transparency capture for the project’s exact Vercel hostname. It is separate from the synthetic walkthrough. See the [collector guide](docs/collector.md) for the local collection command.
+The live check made **3 DNS requests and 1 CT request**, with **0 requests to the target**. Two A records and three wildcard certificate issuances covered the Round 2 hostname. The snapshot identifies Vercel from the hostname. Project ownership remains unverified and service exposure is Unknown. [Live discovery proof](https://perimeter-atlas-round2.vercel.app/#guide) · [Replay the capture](docs/collector.md#replay-the-published-validation)
+
+## Known limitations
+
+- Passive collection covers one exact hostname using public DNS and one page of CT results. Subdomain enumeration and direct service checks are outside its scope.
+- The GraphQL and WSDL examples each yield one documented endpoint. GraphQL records the configured endpoint. WSDL records one endpoint per distinct accepted service address. Fields, operations and runtime reachability require other evidence.
+- The environment and attribution models have been evaluated only on synthetic data.
+- Each published performance timing is a single emulated browser measurement. No field or percentile timings were collected.
 
 ## Architecture
 
@@ -28,7 +35,7 @@ flowchart LR
 
 ## Run the prototype
 
-From this folder, use Python 3.10 or newer. The application uses the standard library and runs without credentials or outbound network access.
+From this folder, use Python 3.10 or newer. The dashboard and evidence engine use the standard library and run offline. The optional collector contacts the public DNS and CT providers.
 
 ~~~powershell
 python -B atlas.py
@@ -66,7 +73,7 @@ GraphQL introspection and WSDL imports provide endpoint-level documentation evid
 
 Contract evidence declares routes and authentication schemes. A separate observation establishes exposure or reachability. Each intake snapshot is partial and retains the fields used for analysis.
 
-Import a UTF-8 JSON file through **Import evidence** or atomically move it into the local inbox folder. The importer accepts a plain atlas/v1 batch or the synthetic collector fixture wrapper. The offline archive formatter checks retained evidence before emitting a partial batch. The watcher detects new batches every two seconds. The browser refreshes while visible. Import mode uses a separate timeline from the synthetic demo. Duplicate inputs are idempotent.
+Import a UTF-8 JSON file through **Import evidence** or atomically move it into the local inbox folder. The importer accepts a plain atlas/v1 batch or the synthetic collector fixture wrapper. The collector can also validate a retained archive and emit a partial batch. The watcher detects new batches every two seconds. The browser refreshes while visible. Import mode uses a separate timeline from the synthetic demo. Duplicate inputs are idempotent.
 
 | Field | Meaning |
 | --- | --- |

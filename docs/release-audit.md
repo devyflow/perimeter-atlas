@@ -6,7 +6,7 @@ The original walkthrough and regression fixtures use synthetic evidence. The liv
 
 ## Live passive discovery verification
 
-On 9 December 2026 at **13:48:48 IST** (08:18:48 UTC), the collector queried public record providers for **perimeter-atlas-round2.vercel.app**. An authenticated Vercel inspection confirmed that exact hostname as the production alias of the Perimeter Atlas Round 2 project. That alias was the full scope of the run. [Vercel project deployment](https://vercel.com/idevyanshv-4354s-projects/perimeter-atlas-round2/EVqdbbM6m6pHVwjDLexuNgvNB8P2)
+On 9 December 2026 at **13:48:48 IST** (08:18:48 UTC), the collector queried public record providers for **perimeter-atlas-round2.vercel.app**. An authenticated Vercel inspection confirmed that exact hostname as the production alias of the Perimeter Atlas Round 2 project. The run made **3 DNS requests and 1 CT request**, with **0 requests to the target**.
 
 | Check | Result |
 | --- | --- |
@@ -35,13 +35,20 @@ The seeded five-fold evaluation on 390 synthetic rows returned **281 matched, 81
 
 The separate cue regression gives `stg-billing` a rule confidence of 0.75 with an empty or neutral page title, above the 0.33 model threshold. `beta-billing` abstains under both conditions. A conflicting production title sends the staging example through Naive Bayes. The rule confidence is preset, and the evaluation measures synthetic examples only.
 
+## Known limitations
+
+- Passive discovery covers one exact authorized hostname and one CT page. It does not enumerate subdomains.
+- The tested GraphQL and WSDL examples yield one documented endpoint each. WSDL can record several distinct in-scope service addresses. Neither importer inventories fields or operations.
+- All reported model evaluation uses synthetic examples.
+- Each quoted latency is a single emulated timing for its build and browser conditions. Field latency and percentiles were not measured.
+
 ## Baseline and release invariants
 
 | Item | Status | Evidence | Commit |
 | --- | --- | --- | --- |
 | Clean baseline and history | Done | git status --short --branch and git log showed a clean main at the baseline. | 7440612 |
 | Standard library and offline tests | Done | AST import inventory and unit tests with sockets blocked in the verifier. | fe14769 |
-| Tests on Python 3.10 and newest installed | Done | Baseline CI passed all 36 tests on 3.10 and 3.14. The corrected release has 57 offline tests. | a1e1e83 |
+| Tests on Python 3.10 and newest installed | Done | Baseline CI passed all 36 tests on 3.10 and 3.14. The suite at 2878b9b had 57 tests. | a1e1e83 |
 | Tracked secrets and data | Done | Restricted-path and token-pattern checks returned no matches. | 7440612 |
 | Throttled live first paint and console | Fixed now | Synthetic metrics and the intake introduction render from HTML. The build embeds its stylesheet and serves the favicon. The final mobile run showed the Overview metrics in 0.79 s and the interactive intake form in 0.74 s. | 2878b9b |
 | Fresh local walkthrough | Done | Start demo → payment finding → shadow assets → API risk → PillarPay → replay → patched finding → restart → wrapper import. | 119c1b7 |
@@ -112,12 +119,12 @@ The separate cue regression gives `stg-billing` a rule confidence of 0.75 with a
 | Authorization required | Done | The collector requires --authorized before public-feed requests. test_requires_authorization_and_rejects_non_hostname_inputs. | Current passive discovery release |
 | Declared roots and external names | Done | Exact subject and DNS owner filtering. CT retains only issuances covering the hostname. test_exact_name_evidence_imports_without_inferring_reachability. | Current passive discovery release |
 | Non-global addresses and direct connections | Done | The collector filters non-global DNS answers and sends requests only to the fixed public data providers. test_transport_disallows_destination_and_redirect_overrides. | Current passive discovery release |
-| Ports 80/443, request count, User-Agent, delay and host cap | Partial | The earlier mocked capture included an HTTPS response. These live constraints do not apply to the offline formatter and are not re-executed by CI. | fe14769 |
+| Ports 80/443, request count, User-Agent, delay and host cap | Partial | The dated check sent four requests to public record providers for one hostname and zero to its service ports. The earlier HTTPS response used mocked transport. | fe14769 |
 | No cookie values or response bodies in fixture | Done | The retained fixture contains bounded evidence summaries and passed the content checks. | fe14769 |
-| Optional document endpoint requests | Partial | The retained fixture includes a mocked contract observation. Document analysis is available through file import. The offline formatter issues no requests. | fe14769 |
+| Optional document endpoint requests | Partial | The retained fixture includes a mocked contract observation. The live collector reads DNS and CT. API contracts enter through file import. | fe14769 |
 | Partial output and CT failure reporting | Done | Partial captures list unavailable feeds. test_partial_provider_failure_is_reported_and_empty_collection_rejected. | Current passive discovery release |
 | Banner reliability and corroboration | Done | test_only_distinct_source_families_increase_confidence. A single nominal HTTP metadata observation leaves the finding in review. | 240d816 |
-| Synthetic-only Vercel staging | Done | test_vercel_stage_contains_only_synthetic_demo_data verifies manifest, skeleton, first paint, embedded styles and flags. | 2878b9b |
+| Vercel staging and synthetic demo isolation | Done | test_vercel_stage_contains_only_synthetic_demo_data verifies manifest, skeleton, first paint, embedded styles and flags. | 2878b9b |
 | Stateless hosted import, size caps, and retention | Done | test_hosted_handler_unwraps_batch_and_normalizes_snapshot_id, scoped intake tests, and README. The handler and browser session own analysis and imported history respectively. | e4e1e03 |
 | README walkthrough, architecture, screenshot and coverage | Done | README and Coverage. Six task rows and eleven platform components link to screens and source. | 119c1b7 |
 | Collector documentation | Fixed now | Offline usage, permission, retained data and upstream boundary are documented in docs/collector.md. | This audit |
@@ -160,8 +167,8 @@ Use a fresh browser context at 375 px with cache disabled, 150 ms emulated laten
 ## Release evidence and remaining limits
 
 - The corrected unit suite passed 57 tests locally on Python 3.14.3. The standalone verifier passed all checks and the fixture regeneration check matched. Existing model expectations now check corroborated inputs or abstention from a lone title. The collector applicability assertion now cites both the observed version and the advisory range.
-- The production code is commit 2878b9b78dafb438f60025758cf8460791de3e39. Both Python matrix jobs passed the unit suite and standalone invariants before deployment. [GitHub Actions](https://github.com/devyflow/perimeter-atlas/actions/runs/48243076272) · [Vercel deployment](https://vercel.com/idevyanshv-4354s-projects/perimeter-atlas-round2/77d7RPeL3oRbGvfVLqQBwsWgx2PX)
-- The final production run at 375 px with the documented throttle showed initial Overview metrics in 0.79 s, an interactive queue in 1.87 s and the intake form in 0.74 s. The static intake introduction was also visible with JavaScript disabled. An earlier release measured 2.12 s for the Overview, and an intake run before the static introduction took 3.42 s. These are observed timings under emulation.
+- The initial production verification used commit 2878b9b78dafb438f60025758cf8460791de3e39. Both Python matrix jobs passed the unit suite and standalone invariants before deployment. [GitHub Actions](https://github.com/devyflow/perimeter-atlas/actions/runs/48243076272)
+- The production run for that build at 375 px with the documented throttle showed initial Overview metrics in 0.79 s, an interactive queue in 1.87 s and the intake form in 0.74 s. The static intake introduction was also visible with JavaScript disabled. An earlier release measured 2.12 s for the Overview, and an intake run before the static introduction took 3.42 s. These are observed timings under emulation.
 - The production browser walkthrough passed with no console errors. A fresh tab accepted the wrapped collector fixture directly and displayed Stripe's imported missing-integrity flag. Hosted sample preview and save also passed. [Public demo](https://perimeter-atlas-round2.vercel.app/)
 - The live run verified DNS and CT coverage for the Round 2 hostname. The synthetic walkthrough illustrates CVE analysis and remediation workflow.
 - The synthetic model evaluation describes fixture performance. Real environment labels and operational calibration require independent evidence.
