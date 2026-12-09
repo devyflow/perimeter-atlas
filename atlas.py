@@ -34,6 +34,14 @@ def decode_batch(data):
         raise EvidenceError("Cannot read this evidence file as UTF-8 JSON.") from error
 
 
+def unwrap_batch(payload):
+    if not isinstance(payload, dict):
+        raise EvidenceError("An evidence batch must be an object.")
+    if "schema" not in payload and isinstance(payload.get("batch"), dict):
+        return payload["batch"]
+    return payload
+
+
 def _invalid_number(value):
     raise EvidenceError(f"{value} is not a JSON value.")
 
@@ -57,9 +65,7 @@ class Snapshots:
         return sqlite3.connect(self.path, timeout=15)
 
     def add(self, raw, demo=False):
-        if not isinstance(raw, dict):
-            raise EvidenceError("An evidence batch must be an object.")
-        raw = {**raw, "demo": demo}
+        raw = {**unwrap_batch(raw), "demo": demo}
         output = analyze(raw)
         payload = json.dumps(output, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
         digest = hashlib.sha256(json.dumps(raw, sort_keys=True, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode()).hexdigest()[:24]

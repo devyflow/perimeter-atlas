@@ -1,12 +1,41 @@
+import json
 import tempfile
 import unittest
+from io import BytesIO
 from pathlib import Path
 
 from atlas import ROOT, Snapshots, fixture, read_evidence
 from engine import analyze
+from hosting.api.evidence import handler
 
 
 class CollectorContractTests(unittest.TestCase):
+    def test_synthetic_wrapper_and_raw_batch_share_one_snapshot(self):
+        wrapped = read_evidence(ROOT / "fixtures" / "collector-mocked.json")
+        with tempfile.TemporaryDirectory() as directory:
+            store = Snapshots(Path(directory) / "test.sqlite")
+            first = store.add(wrapped)
+            second = store.add(wrapped["batch"])
+            self.assertTrue(first["created"])
+            self.assertFalse(second["created"])
+            self.assertEqual(first["id"], second["id"])
+
+    def test_hosted_handler_unwraps_batch_and_normalizes_snapshot_id(self):
+        wrapped = read_evidence(ROOT / "fixtures" / "collector-mocked.json")
+        def post(payload):
+            raw = json.dumps(payload).encode()
+            client = handler.__new__(handler)
+            client.requestline = "POST /api/evidence?mode=analyze HTTP/1.1"
+            client.request_version = "HTTP/1.1"
+            client.path = "/api/evidence?mode=analyze"
+            client.headers = {"Content-Type": "application/json", "Content-Length": str(len(raw))}
+            client.rfile, client.wfile = BytesIO(raw), BytesIO()
+            client.do_POST()
+            headers, body = client.wfile.getvalue().split(b"\r\n\r\n", 1)
+            self.assertIn(b"200 OK", headers)
+            return json.loads(body)
+        self.assertEqual(post(wrapped["batch"]), post(wrapped))
+
     def test_mocked_collector_export_imports_with_provenance(self):
         export = read_evidence(ROOT / "fixtures" / "collector-mocked.json")
         self.assertTrue(export["synthetic"])

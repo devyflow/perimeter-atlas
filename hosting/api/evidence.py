@@ -5,7 +5,7 @@ import json
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import urlsplit
 
-from atlas import MAX_BATCH, decode_batch
+from atlas import MAX_BATCH, decode_batch, unwrap_batch
 from engine import EvidenceError, analyze
 from intake import intake_preview
 
@@ -39,9 +39,7 @@ class handler(BaseHTTPRequestHandler):
             payload = decode_batch(self.rfile.read(length))
             if action == "mode=preview":
                 return self._reply(200, intake_preview(payload))
-            if not isinstance(payload, dict):
-                raise EvidenceError("An evidence batch must be an object.")
-            batch = {**payload, "demo": False}
+            batch = {**unwrap_batch(payload), "demo": False}
             advisories = batch.get("advisories", [])
             observations = batch.get("observations", [])
             if isinstance(advisories, list) and isinstance(observations, list) and len(advisories) * len(observations) > 200_000:
