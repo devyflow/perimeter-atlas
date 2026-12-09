@@ -223,3 +223,17 @@ dialog::backdrop { background: #0e1e18a6; }
 @media (max-width: 720px) {
   .skeleton-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+.guide .info p { max-width: 72ch; }
+.guide-steps { margin: 1.2rem 0; padding-left: 1.8rem; }
+.guide-steps li { padding-left: .45rem; }
+.guide-steps li + li { margin-top: 1.05rem; }
+.guide-steps h3 { margin: 0 0 .35rem; font-size: 1rem; }
+.guide-steps p { margin: 0; }
+.guide-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .85rem 1.3rem; }
+.guide-actions .button { display: inline-flex; align-items: center; text-decoration: none; }
+.guide-walkthrough { display: grid; grid-template-columns: minmax(8.5rem, auto) minmax(0, 1fr); gap: .8rem 1.4rem; }
+.guide-walkthrough dd { margin: 0; max-width: 65ch; }
+@media (max-width: 540px) {
+  .guide-walkthrough { display: block; }
+  .guide-walkthrough dd { margin: .25rem 0 .9rem; }
+}

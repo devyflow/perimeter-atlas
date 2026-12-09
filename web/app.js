@@ -10,6 +10,7 @@ const sections = {
   suppliers: ["Suppliers", "Third-party dependencies", "M3 7h7v7H3zM14 3h7v7h-7zM14 14h7v7h-7zM10 10l4-4m-4 6 4 5"],
   changes: ["Changes", "Snapshot changes", "M3 12a9 9 0 1 1 3 6.7M3 5v7h7m2-5v5l3 2"],
   evidence: ["Evidence intake", "Evidence intake", "M4 4h11l5 5v11H4zM15 4v6h5m-8 7v-6m-3 3 3-3 3 3"],
+  guide: ["How it works", "How Perimeter Atlas works", "M12 7h.01m-1 4h1v6m-1 0h3m7-5a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"],
   method: ["Methodology", "Evidence and scoring", "M4 4h14a2 2 0 0 1 2 2v14H6a2 2 0 0 1-2-2V4zm4 4h8m-8 4h8m-8 4h5"],
   coverage: ["Coverage", "UC4 coverage", "M3 5h4v4H3zm0 10h4v4H3zm7-8h11m-11 10h11"],
 };
@@ -34,6 +35,7 @@ const changeTone = value => value === "New" ? "blue" : value === "Changed" ? "am
 const intakePage = createIntakePage({root: content, esc, post: postEvidence, onSaved: showImportedEvidence});
 
 let workspace = "demo";
+let demoView = "initial";
 let state = null;
 let focusReturn = null;
 let currentSection = "overview";
@@ -76,27 +78,31 @@ function showNotice(message, isError = false) {
   el.classList.toggle("error", isError);
 }
 
-async function refresh(force = false) {
+async function refresh(force = false, requestedView = demoView) {
   const run = ++epoch;
   const expected = workspace;
   try {
-    const response = await apiRequest("/api/state?workspace=" + expected, { cache: "no-store" });
+    const query = "workspace=" + expected + (expected === "demo" ? "&view=" + requestedView : "");
+    const response = await apiRequest("/api/state?" + query, { cache: "no-store" });
     if (!response.ok) throw new Error("Could not read the workspace.");
     const updated = await response.json();
-    if (run !== epoch || expected !== workspace) return;
+    if (run !== epoch || expected !== workspace) return false;
     const changed = updated.snapshot?.id !== state?.snapshot?.id;
     const passedAfterFailure = lastFailed;
     lastFailed = false;
-    if (passedAfterFailure) showNotice("Connected to the local workspace.");
+    if (passedAfterFailure) showNotice("The workspace is available again.");
+    if (expected === "demo") demoView = requestedView;
     state = updated;
-    if (!changed && !force) return;
+    if (!changed && !force) return true;
     if (changed && !force && state.snapshot) showNotice("Evidence monitor received a newer snapshot.");
     draw();
+    return true;
   } catch (error) {
-    if (run !== epoch) return;
+    if (run !== epoch) return false;
     lastFailed = true;
     showNotice(error.message + (hosting ? "" : " Confirm the local server is running."), true);
     if (!state) draw();
+    return false;
   }
 }
 
@@ -364,6 +370,28 @@ function coverage() {
       [esc(title), screenLinks(screens), fileLinks(files)], "UC4 platform components") + "</section></div>";
 }
 
+function guide() {
+  return '<div class="stack guide">' +
+    '<section class="panel info"><h2>From evidence to a decision</h2>' +
+    '<ol class="guide-steps"><li><h3>Import an approved export</h3><p>Upload an Atlas batch or combine API contracts, certificate records and SBOMs in Evidence intake. ' +
+    'Atlas checks scope, reports malformed rows and stores the accepted evidence as a dated snapshot.</p></li>' +
+    '<li><h3>Read the deciding evidence</h3><p>Atlas links observations to assets and compares recorded versions and configuration facts with advisory ranges. ' +
+    'Open a finding for its verdict, confidence, source, time and remediation.</p></li>' +
+    '<li><h3>Follow the impact and compare</h3><p>Select a business service in the supplier graph to trace its dependency. ' +
+    'Import a newer batch with the same organization and scope to see the most important changes first.</p></li></ol>' +
+    '<div class="guide-actions"><a class="button primary" href="#overview" data-start-demo>Start demo</a>' +
+    '<a class="jump" href="#evidence">Try evidence intake</a></div></section>' +
+    '<section class="panel info"><h2>What to show in Round 2</h2><dl class="guide-walkthrough">' +
+    '<dt><a class="jump" href="#overview">Overview</a></dt><dd>Open <strong>Payment gateway update required</strong> and read the version evidence and priority factors.</dd>' +
+    '<dt><a class="jump" href="#assets">Assets</a> and <a class="jump" href="#apis">APIs</a></dt><dd>Find <strong>dev-admin</strong> and its undocumented <strong>/api/preview</strong> route.</dd>' +
+    '<dt><a class="jump" href="#suppliers">Suppliers</a></dt><dd>Open <strong>PillarPay</strong> and follow the relationship to Checkout.</dd>' +
+    '<dt><a class="jump" href="#changes">Changes</a></dt><dd>Choose <strong>Replay next snapshot</strong> to see the checkout patch and new exposure. Choose <strong>Restart demo</strong> to repeat.</dd>' +
+    '</dl></section><section class="panel info"><h2>Where the evidence lives</h2>' +
+    '<p>The demo uses synthetic snapshots. Hosted uploads are analyzed by Vercel and the resulting history is held in the browser tab. ' +
+    'For confidential evidence, run the local edition. It stores snapshots in SQLite and watches the inbox for new Atlas batches.</p>' +
+    '<p>New findings depend on the evidence you import. API contracts describe routes and authentication schemes. Exposure requires a separate observation.</p></section></div>';
+}
+
 function draw() {
   const snapshot = current();
   const [subtitle, label] = intro(snapshot);
@@ -371,12 +399,18 @@ function draw() {
   $("page-subtitle").textContent = currentSection === "evidence" ? "Turn approved exports into a scoped evidence snapshot." : subtitle;
   $("organization").textContent = snapshot?.organization || "Perimeter Atlas";
   $("origin-label").textContent = label;
-  $("advance").hidden = workspace !== "demo" || !snapshot || currentSection === "evidence";
-  $("advance").disabled = snapshot?.label === "Follow-up review" || mutating;
+  $("advance").hidden = workspace !== "demo" || !snapshot || ["evidence", "guide", "coverage"].includes(currentSection);
+  $("advance").disabled = mutating;
+  $("advance").textContent = demoView === "initial" ? "Replay next snapshot" : "Restart demo";
   updateNavigation();
   content.setAttribute("aria-busy", "false");
   if (currentSection === "evidence") {
     intakePage.render();
+    return;
+  }
+  if (currentSection === "guide") {
+    $("page-subtitle").textContent = "Run the two-minute demo or follow an approved export through analysis.";
+    content.innerHTML = guide();
     return;
   }
   if (currentSection === "coverage") {
@@ -564,15 +598,21 @@ function route() {
 }
 
 window.addEventListener("hashchange", route);
-$("workspace").addEventListener("change", async event => {
-  workspace = event.target.value;
+async function switchWorkspace(value, view = demoView) {
+  workspace = value;
+  $("workspace").value = value;
   graphChoice = "";
+  pathChoice = "";
   archiveSearch = "";
   showNotice("");
   state = null;
   draw();
-  content.setAttribute("aria-busy", "true");
-  await refresh(true);
+  await refresh(true, view);
+}
+
+$("workspace").addEventListener("change", event => switchWorkspace(event.target.value));
+content.addEventListener("click", event => {
+  if (event.target.closest("[data-start-demo]")) switchWorkspace("demo", "initial");
 });
 
 async function postEvidence(url, payload) {
@@ -617,17 +657,16 @@ $("evidence-file").addEventListener("change", async event => {
   }
 });
 $("advance").addEventListener("click", async () => {
+  const view = demoView === "initial" ? "followup" : "initial";
   mutating = true;
   $("advance").disabled = true;
   try {
-    const result = await postEvidence("/api/demo/advance");
-    await refresh(true);
-    showNotice(result.created ? "Follow-up snapshot applied. Review the patch and new exposure in Changes." : "The follow-up snapshot is already present.");
-  } catch (error) {
-    showNotice(error.message, true);
+    if (await refresh(true, view)) {
+      showNotice(view === "followup" ? "Follow-up review ready. Open Changes to see what moved." : "Demo restarted at the morning review.");
+    }
   } finally {
     mutating = false;
-    $("advance").disabled = current()?.label === "Follow-up review";
+    $("advance").disabled = false;
   }
 });
 route();
@@ -637,5 +676,5 @@ if (hosting) {
 }
 refresh(true);
 setInterval(() => {
-  if (!document.hidden && !details.open && !mutating) refresh();
+  if (!document.hidden && !details.open && !mutating && (workspace === "import" || lastFailed)) refresh();
 }, 8000);

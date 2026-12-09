@@ -7,9 +7,10 @@ import math
 import sqlite3
 import threading
 from contextlib import closing
+from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from engine import EvidenceError, analyze, changes_between, timestamp
 from intake import intake_preview
@@ -110,6 +111,28 @@ def fixture(label):
     return read_evidence(ROOT / "fixtures" / (label + ".json"))
 
 
+@lru_cache(maxsize=1)
+def demo_views():
+    snapshots = []
+    for label in ("baseline", "current", "next"):
+        snapshot = analyze({**fixture(label), "demo": True})
+        identifier = hashlib.sha256((snapshot["captured"] + snapshot["label"]).encode()).hexdigest()[:24]
+        snapshots.append({"id": identifier, **snapshot})
+    result = {}
+    for key, index in (("initial", 1), ("followup", 2)):
+        current, previous = snapshots[index], snapshots[index - 1]
+        result[key] = {
+            "origin": "demo", "snapshot": current, "previous": previous,
+            "changes": changes_between(previous, current),
+            "timeline": [{
+                "id": item["id"], "label": item["label"], "captured": item["captured"],
+                "assets": len(item["assets"]),
+                "applicable": sum(finding["verdict"] == "Applicable" for finding in item["findings"]),
+            } for item in snapshots[:index + 1]],
+        }
+    return result
+
+
 def watch(folder, store, stop):
     seen = {}
     folder = folder.resolve()
@@ -174,7 +197,13 @@ def handler_class(store):
                 page, mime = FILES[target.path]
                 self._response(200, (ROOT / "web" / page).read_bytes(), mime)
             elif target.path == "/api/state":
-                self._response(200, store.state("import" if target.query == "workspace=import" else "demo"))
+                params = parse_qs(target.query)
+                origin = "import" if params.get("workspace") == ["import"] else "demo"
+                view = params.get("view", [""])[0]
+                if origin == "demo" and view in ("initial", "followup"):
+                    self._response(200, demo_views()[view])
+                else:
+                    self._response(200, store.state(origin))
             else:
                 self._response(404, {"error": "This route does not exist."})
 

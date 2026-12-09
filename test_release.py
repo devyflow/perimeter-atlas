@@ -1,12 +1,43 @@
 import json
 import tempfile
 import unittest
+from io import BytesIO
 from pathlib import Path
+from types import SimpleNamespace
 
+from atlas import Snapshots, fixture, handler_class
 from build_vercel import stage
 
 
 class ReleaseTests(unittest.TestCase):
+    def test_demo_views_can_be_replayed_without_changing_imported_history(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            store = Snapshots(output / "atlas.sqlite3")
+            imported = store.add(fixture("current"))
+            handler = handler_class(store)
+
+            def request(path):
+                client = handler.__new__(handler)
+                client.server = SimpleNamespace(server_port=8741)
+                client.headers = {"Host": "127.0.0.1:8741"}
+                client.request_version = "HTTP/1.1"
+                client.requestline = f"GET {path} HTTP/1.1"
+                client.path = path
+                client.wfile = BytesIO()
+                client.do_GET()
+                headers, body = client.wfile.getvalue().split(b"\r\n\r\n", 1)
+                self.assertIn(b"200 OK", headers)
+                return json.loads(body)
+
+            hosted = output / "release"
+            stage(hosted)
+            views = json.loads((hosted / "public" / "demo.json").read_text(encoding="utf-8"))
+            for view in ("initial", "followup", "initial"):
+                self.assertEqual(views[view], request(f"/api/state?workspace=demo&view={view}"))
+            self.assertEqual(imported["id"], request("/api/state?workspace=import")["snapshot"]["id"])
+            self.assertEqual([], store.state("demo")["timeline"])
+
     def test_vercel_stage_contains_only_synthetic_demo_data(self):
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory)

@@ -98,13 +98,13 @@ window.atlasHosting = (() => {
     return {origin: "import", snapshot, previous, changes: snapshot ? changes(previous, snapshot) : [], timeline};
   }
 
-  async function demonstration() {
+  async function demonstration(view = advanced ? "followup" : "initial") {
     if (!demoData) {
       const response = await fetch("/demo.json");
       if (!response.ok) throw new Error("The public demo snapshots could not be loaded.");
       demoData = await response.json();
     }
-    return reply(advanced ? demoData.followup : demoData.initial);
+    return reply(demoData[view]);
   }
 
   async function addBatch(init) {
@@ -129,6 +129,8 @@ window.atlasHosting = (() => {
 
   async function request(path, init) {
     if (path === "/api/state?workspace=demo") return demonstration();
+    if (path === "/api/state?workspace=demo&view=initial") return demonstration("initial");
+    if (path === "/api/state?workspace=demo&view=followup") return demonstration("followup");
     if (path === "/api/state?workspace=import") return reply(importedView());
     if (path === "/api/intake/preview") return fetch("/api/evidence?mode=preview", init);
     if (path === "/api/snapshots") return addBatch(init);

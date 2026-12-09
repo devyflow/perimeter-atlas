@@ -1,13 +1,11 @@
 """Stage a clean, reproducible Vercel release from explicitly listed files."""
 
 import argparse
-import hashlib
 import json
 import shutil
 from pathlib import Path
 
-from atlas import fixture
-from engine import analyze, changes_between
+from atlas import demo_views
 
 
 ROOT = Path(__file__).resolve().parent
@@ -24,27 +22,6 @@ RELEASE_FILES = {
     "web/intake.js": "public/intake.js",
     "web/style.css": "public/style.css",
 }
-
-
-def demo_views():
-    snapshots = []
-    for label in ("baseline", "current", "next"):
-        snapshot = analyze({**fixture(label), "demo": True})
-        identifier = hashlib.sha256((snapshot["captured"] + snapshot["label"]).encode()).hexdigest()[:24]
-        snapshots.append({"id": identifier, **snapshot})
-    result = {}
-    for key, index in (("initial", 1), ("followup", 2)):
-        current, previous = snapshots[index], snapshots[index - 1]
-        result[key] = {
-            "origin": "demo", "snapshot": current, "previous": previous,
-            "changes": changes_between(previous, current),
-            "timeline": [{
-                "id": item["id"], "label": item["label"], "captured": item["captured"],
-                "assets": len(item["assets"]),
-                "applicable": sum(finding["verdict"] == "Applicable" for finding in item["findings"]),
-            } for item in snapshots[:index + 1]],
-        }
-    return result
 
 
 def stage(target):

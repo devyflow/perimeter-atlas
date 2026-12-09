@@ -2,7 +2,7 @@
 
 Perimeter Atlas reconciles authorized external-asset evidence, applicability findings, and supplier dependencies. The dashboard shows why a finding applies, which business services are affected, and what changed between evidence snapshots.
 
-**[Open the Round 2 demo](https://perimeter-atlas-round2.vercel.app/)** · [Try evidence intake](https://perimeter-atlas-round2.vercel.app/#evidence)
+**[Open the Round 2 demo](https://perimeter-atlas-round2.vercel.app/)** · [How it works](https://perimeter-atlas-round2.vercel.app/#guide) · [Try evidence intake](https://perimeter-atlas-round2.vercel.app/#evidence)
 
 ![Perimeter Atlas overview showing synthetic inventory, supplier impact, remediation and recent changes](docs/perimeter-atlas.png)
 
@@ -32,13 +32,15 @@ From this folder, use Python 3.10 or newer. The application uses the standard li
 python -B atlas.py
 ~~~
 
-Open [the local dashboard](http://127.0.0.1:8741/). SQLite stores snapshots locally. The optional arguments --port, --db, and --watch let you run an isolated workspace. Use a new database for a fresh demo rehearsal.
+Open [the local dashboard](http://127.0.0.1:8741/). SQLite stores imported snapshots locally. The optional arguments --port, --db, and --watch let you run an isolated workspace.
 
 ~~~powershell
 python -B -m unittest -v
 ~~~
 
 ## Round 2 walkthrough
+
+Open **How it works** and choose **Start demo** to begin at the morning review. After replaying the follow-up, **Restart demo** returns to that opening view. You can rehearse repeatedly in the same browser.
 
 | Time | Show | What the judges should see |
 | --- | --- | --- |
