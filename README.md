@@ -6,7 +6,7 @@ Perimeter Atlas reconciles authorized external-asset evidence, applicability fin
 
 ![Perimeter Atlas overview showing synthetic inventory, supplier impact, remediation and recent changes](docs/perimeter-atlas.png)
 
-The hosted demo starts with synthetic snapshots. Hosted imports are processed by a stateless Vercel function and retained within the visitor’s browser tab. The local edition supports offline evidence processing and folder monitoring.
+The hosted demo starts with synthetic snapshots. A stateless Vercel function processes each upload. The app keeps the analyzed history in the visitor’s browser tab and uses no server-side snapshot database. The local edition keeps imported history in SQLite and watches the local inbox.
 
 ## Architecture
 
@@ -36,6 +36,7 @@ Open [the local dashboard](http://127.0.0.1:8741/). SQLite stores imported snaps
 
 ~~~powershell
 python -B -m unittest -v
+python -B tools/verify_release.py
 ~~~
 
 ## Round 2 walkthrough
@@ -59,7 +60,7 @@ Use **Evidence intake** to upload approved OpenAPI 3 or Swagger 2.0 JSON, GraphQ
 
 Contract evidence declares routes and authentication schemes. A separate observation establishes exposure or reachability. Each intake snapshot is partial and retains the fields used for analysis.
 
-Import a UTF-8 JSON file through **Import evidence** or atomically move it into the local inbox folder. The watcher detects new batches every two seconds. The browser refreshes while visible. Import mode uses a separate timeline from the synthetic demo. Duplicate inputs are idempotent.
+Import a UTF-8 JSON file through **Import evidence** or atomically move it into the local inbox folder. The importer accepts a plain atlas/v1 batch or the synthetic collector fixture wrapper. The offline archive formatter checks retained evidence before emitting a partial batch. The watcher detects new batches every two seconds. The browser refreshes while visible. Import mode uses a separate timeline from the synthetic demo. Duplicate inputs are idempotent.
 
 | Field | Meaning |
 | --- | --- |
@@ -91,3 +92,5 @@ See the fixtures for complete examples and the [collector export guide](docs/col
 | Dashboard and visualization | 5% | Executive queue, inventories, snapshot refresh, keyboard-accessible graph, and evidence drill-down. |
 
 Real-data deployment would require authorized source integrations, independently measured classifier calibration, authentication, and deployment controls. This prototype is for local evaluation.
+
+See the [release audit](docs/release-audit.md) for verified behavior and the scope of the collector.
