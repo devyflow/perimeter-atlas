@@ -225,6 +225,10 @@ dialog::backdrop { background: #0e1e18a6; }
 }
 .guide .info p { max-width: 72ch; }
 #initial-demo-summary + .snapshot-skeleton .skeleton-metrics { display: none; }
+.initial-intake { display: none; }
+.initial-intake:target { display: block; }
+.initial-intake:target ~ :is(.metrics, .snapshot-skeleton) { display: none; }
+.main-column:has(.initial-intake:target) .page-title { display: none; }
 .guide-steps { margin: 1.2rem 0; padding-left: 1.8rem; }
 .guide-steps li { padding-left: .45rem; }
 .guide-steps li + li { margin-top: 1.05rem; }

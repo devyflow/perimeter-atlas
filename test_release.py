@@ -49,6 +49,8 @@ class ReleaseTests(unittest.TestCase):
             self.assertIn('class="snapshot-skeleton"', first_paint)
             self.assertIn('src="/hosted.js"', first_paint)
             self.assertIn('id="initial-demo-summary"', first_paint)
+            self.assertIn('id="evidence" class="initial-intake panel info"', first_paint)
+            self.assertIn("Assign an approved API contract", first_paint)
             self.assertIn('rel="preload" href="/demo.json" as="fetch"', first_paint)
             self.assertIn("public/favicon.svg", names)
             self.assertIn("<style>\n", first_paint)

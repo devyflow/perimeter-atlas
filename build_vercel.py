@@ -64,7 +64,7 @@ def stage(target):
     index = template.replace(marker, '  <script src="/hosted.js" defer></script>\n' + marker)
     index = index.replace(stylesheet_link, f"<style>\n{css}\n</style>")
     index = index.replace("<!-- atlas-demo-preload -->",
-                          '<link rel="preload" href="/demo.json" as="fetch" crossorigin="anonymous">')
+                          '<link rel="preload" href="/demo.json" as="fetch" crossorigin="anonymous" fetchpriority="low">')
     index = index.replace("<!-- atlas-demo-summary -->", initial_summary(demo["initial"]["snapshot"]))
     (target / "public" / "index.html").write_text(index, encoding="utf-8")
     (target / "public" / "demo.json").write_text(json.dumps(demo, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
