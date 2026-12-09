@@ -9,4 +9,4 @@ Perimeter Atlas accepts atlas/v1 JSON produced by approved collectors and invent
 
 Atlas reconciles supplied DNS, certificate, TLS, component, HTTP metadata, API contract and supplier records. Its analysis runs offline. Imported certificate names establish naming evidence and contract paths establish documentation. Service exposure requires a separate observation. Version banners and distro hints can require vendor confirmation.
 
-The repository includes a synthetic collector-output compatibility test. It imports an atlas/v1 batch into SQLite and exercises the real analysis engine with static records.
+The [mocked collector fixture](../fixtures/collector-mocked.json) contains the atlas/v1 output captured with synthetic DNS, certificate-transparency, TLS and HTTP responses. Its outer metadata records the input source digest and synthetic provenance. The regression test analyzes the enclosed batch and imports it into SQLite on a timeline separate from the demo. For a manual import, save the enclosed batch object as a JSON file.

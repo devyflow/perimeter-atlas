@@ -2,10 +2,39 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from atlas import Snapshots, fixture
+from atlas import ROOT, Snapshots, fixture, read_evidence
+from engine import analyze
 
 
 class CollectorContractTests(unittest.TestCase):
+    def test_mocked_collector_export_imports_with_provenance(self):
+        export = read_evidence(ROOT / "fixtures" / "collector-mocked.json")
+        self.assertTrue(export["synthetic"])
+        raw = export["batch"]
+        result = analyze(raw)
+        self.assertEqual(12, len(raw["observations"]))
+        self.assertEqual(12, sum(ref.startswith("OBS-") for ref in result["evidence"]))
+        self.assertEqual([], result["quarantined"])
+        self.assertEqual(0, result["excluded"])
+        self.assertEqual("partial", result["completeness"])
+        assets = {row["name"]: row for row in result["assets"]}
+        self.assertEqual({"legacy.example.test", "private.example.test", "service.example.test"}, set(assets))
+        self.assertTrue(assets["legacy.example.test"]["historical_only"])
+        self.assertTrue(assets["private.example.test"]["historical_only"])
+        self.assertEqual("Development", assets["service.example.test"]["environment"]["label"])
+        self.assertEqual({"Stripe", "Vercel"}, {party["name"] for party in result["third_parties"]})
+        endpoint, = result["endpoints"]
+        self.assertEqual(("/inventory", "Documented only", "Unknown"), (endpoint["path"], endpoint["basis"], endpoint["exposure"]))
+        advisory = next(row for row in result["findings"] if row["advisory"] == "DEMO-APACHE")
+        self.assertEqual(("Needs review", "distro may backport fixes"), (advisory["verdict"], advisory["reason"]))
+        with tempfile.TemporaryDirectory() as directory:
+            store = Snapshots(Path(directory) / "mocked-collector.sqlite")
+            store.add(fixture("current"), demo=True)
+            receipt = store.add(raw)
+            self.assertTrue(receipt["created"])
+            self.assertEqual(receipt["id"], store.state("import")["snapshot"]["id"])
+            self.assertTrue(store.state("demo")["snapshot"]["demo"])
+
     def test_synthetic_collector_output_imports_as_a_separate_snapshot(self):
         asset = "service.example.test"
         at = "2026-12-08T10:00:00+00:00"
