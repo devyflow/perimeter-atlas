@@ -49,7 +49,7 @@ def ownership_paths(assets, sources, scope):
                 for feature, value in _address_groups(address):
                     add(feature, value, name, refs)
             sans = data.get("sans") or []
-            if sans:
+            if sans and data.get("coverage") != "wildcard":
                 identity = tuple(sorted({name, *sans}))
                 for member in identity:
                     if member in assets:

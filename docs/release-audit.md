@@ -14,6 +14,7 @@ On 9 December 2026 at **13:48:48 IST** (08:18:48 UTC), the collector queried pub
 | Cert Spotter CT | 3 public certificate issuances whose wildcard covers the hostname. The check establishes certificate coverage. |
 | Atlas import | 5 observations accepted, 0 excluded, 0 quarantined. Two imports of the same file resulted in one partial snapshot. |
 | Scope and exposure | One exact hostname, 0 direct requests to the hostname. Service exposure stayed Unknown. |
+| Hosting and ownership | Reopening the saved snapshot and reimporting the captured batch both report hosting provider Vercel from the project hostname, owner Unassigned, status Review ownership and exposure Unknown. All three CT records have wildcard coverage. They provide no project ownership link. |
 | Capture integrity | SHA-256 470c0bc52706422c8b162411ea0870a60c55c5481540a3882401edbf6835c1cc. |
 
 The public demo publishes the [summary receipt](../web/discovery-proof.json). The raw capture and verification database were retained locally. The live proof is independent of the synthetic Northstar dataset. [Round 2 guide](https://perimeter-atlas-round2.vercel.app/#guide) · [Google Public DNS API](https://developers.google.com/speed/public-dns/docs/doh/json) · [Cert Spotter CT Search API](https://sslmate.com/help/reference/ct_search_api_v1)

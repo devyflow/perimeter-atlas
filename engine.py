@@ -333,6 +333,8 @@ def _store_observation(asset, item, ref, scope):
         }[kind]
         display = {field: text(str(data[field]), 95) for field in fields if field in data}
         if kind == "certificate":
+            if data.get("coverage") in ("wildcard", "exact"):
+                display["coverage"] = data["coverage"]
             names = data.get("sans", [])
             if isinstance(names, list):
                 display["sans"] = sorted({value for name in names[:200] if (value := host(name)) and in_scope(value, scope)})
@@ -372,11 +374,18 @@ def _environment_context(asset, key, value, ref, weight):
         asset["environment_context"][key] = {"value": value, "evidence": ref, "strength": weight}
 
 
+def hosting_provider(name):
+    """Recognize Vercel's assigned project hostname namespace."""
+    label, _, suffix = name.partition(".")
+    return "Vercel" if label and suffix == "vercel.app" else "Unknown"
+
+
 def _new_asset(name, registry=None, reference=None):
     record = registry or {}
     visibility = record.get("exposure")
     return {
         "id": name, "name": name, "registered": registry is not None,
+        "hosting_provider": hosting_provider(name),
         "owner": text(record.get("owner"), 90) or "Unassigned",
         "business": text(record.get("business"), 85) or "Ownership review",
         "type": text(record.get("type"), 42) or "Discovered asset",

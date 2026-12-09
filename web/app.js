@@ -551,6 +551,7 @@ function presentDetails(kind, id) {
     subtitle = item.type + " · " + item.business;
     body = detailSection("Attribution", facts({
       Ownership: item.attribution.status, Owner: item.owner, Exposure: item.exposure,
+      ...(item.hosting_provider && item.hosting_provider !== "Unknown" ? {"Hosting provider (hostname)": item.hosting_provider} : {}),
       "Business criticality": item.criticality + " / 5", "Historical only": item.historical_only ? "Yes" : "No",
     }) + "<p>" + esc(item.attribution.signals.join(", ")) + "</p>" +
       (item.attribution.path ? "<p>" + esc(item.attribution.path.nodes.join(" → ")) + " · " + pct(item.attribution.path.confidence) + "</p>" +

@@ -5,6 +5,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from collector import fetch_public_json, passive_discovery
 from engine import EvidenceError, analyze
+from test_correctness import batch, observation
 
 
 NAME = "portal.example.test"
@@ -37,6 +38,22 @@ def fake_feed(url):
 
 
 class PassiveDiscoveryTests(unittest.TestCase):
+    def test_vercel_namespace_and_wildcard_do_not_assign_project_ownership(self):
+        project = "perimeter-atlas-round2.vercel.app"
+        registered = "registered.example.test"
+        lookalike = "other.vercel.app.example.test"
+        raw = batch(
+            observation("certificate", {"coverage": "wildcard", "sans": ["*.vercel.app", registered]}, "certificate", project),
+            observation("dns", {"type": "A", "value": "8.8.8.8"}, "dns", project),
+            observation("certificate", {"coverage": "wildcard", "issuer": "Synthetic CA"}, "certificate", lookalike),
+            scope={"roots": [project, "example.test"]}, registry=[{"name": registered, "owner": "Project team"}])
+        assets = {row["name"]: row for row in analyze(raw)["assets"]}
+        asset = assets[project]
+        self.assertEqual(("Vercel", "Unassigned", "Review ownership", False),
+                         (asset["hosting_provider"], asset["owner"], asset["attribution"]["status"], asset["registered"]))
+        self.assertNotIn("path", asset["attribution"])
+        self.assertEqual("Unknown", assets[lookalike]["hosting_provider"])
+
     def test_transport_disallows_destination_and_redirect_overrides(self):
         with patch("collector.build_opener") as build:
             for url in ("https://portal.example.test/", "https://dns.google/not-the-feed", "http://dns.google/resolve",

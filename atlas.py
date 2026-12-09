@@ -12,7 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from engine import EvidenceError, analyze, changes_between, timestamp
+from engine import EvidenceError, analyze, changes_between, hosting_provider, timestamp
 from intake import intake_preview
 
 ROOT = Path(__file__).resolve().parent
@@ -88,6 +88,8 @@ class Snapshots:
         snapshots = []
         for digest, payload in rows:
             snapshot = {"id": digest, **json.loads(payload)}
+            for asset in snapshot["assets"]:
+                asset.setdefault("hosting_provider", hosting_provider(asset["name"]))
             for endpoint in snapshot["endpoints"]:
                 # Snapshots created before intake contained observed gateway routes.
                 if "basis" not in endpoint:
