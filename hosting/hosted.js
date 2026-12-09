@@ -43,6 +43,7 @@ window.atlasHosting = (() => {
       }
       if (current.kev === true && previous.kev !== true && after === "Needs review") return [73, "New KEV listing requires verification"];
     }
+    if (kind === "Finding" && status === "New") return [current.risk, "New finding: " + current.verdict];
     const nonprod = item => item.exposure === "Public" && ["UAT", "QA", "Development", "Testing", "Sandbox"].includes(item.environment?.label);
     if (kind === "Asset" && nonprod(current) && !nonprod(previous)) return [94, "New public non-production exposure"];
     if (kind === "Asset" && current.exposure === "Public" && previous.exposure !== "Public") return [78, "New public asset exposure"];
@@ -62,11 +63,15 @@ window.atlasHosting = (() => {
       if (isPublic && current.observed !== false && (previous.exposure !== "Public" || previous.observed === false)) {
         return [82, "New observed public API exposure"];
       }
+      if (status === "New") {
+        if (current.observed === false) return [30, "New API in documentation only"];
+        return [({Partner: 58, Private: 40})[current.exposure] ?? 46, "New observed API"];
+      }
     }
     if (kind === "Infrastructure" && current.kind === "certificate") {
       return [68, status === "New" ? "Certificate observation added" : "Certificate observation changed"];
     }
-    if (kind === "Technology" || kind === "API") {
+    if (status === "Changed" && (kind === "Technology" || kind === "API")) {
       const label = kind === "Technology" ? "Software" : "API";
       const known = version => version != null && version !== "" && version !== "Unknown";
       if (current.version !== previous.version && known(current.version)) {

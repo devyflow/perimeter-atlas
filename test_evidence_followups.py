@@ -126,4 +126,22 @@ class EvidenceFollowups(unittest.TestCase):
         private = next(row for row in changes if row["kind"] == "API")
         self.assertIn("private", private["impact_reason"])
         first_seen = next(row for row in changes if row["kind"] == "Technology" and row["status"] == "New")
-        self.assertEqual("Software version first recorded", first_seen["impact_reason"])
+        self.assertEqual("Inventory or evidence updated", first_seen["impact_reason"])
+
+    def test_new_api_impact_uses_exposure_and_observation(self):
+        doc = {"openapi": "3.0.3", "info": {"version": "2"}, "paths": {"/docs": {"get": {}}}}
+        raw = intake_preview(batch(sources=[{"kind": "openapi", "asset": ASSET, "document": doc}]))["batch"]
+        for exposure in ("Public", "Partner", "Private"):
+            raw["observations"].append(route("/" + exposure, version="2", exposure=exposure, auth="HTTP Bearer"))
+        new = [row for row in changes_between(analyze(batch()), analyze(raw)) if row["kind"] == "API"]
+        self.assertEqual(["/Public", "/Partner", "/Private", "/docs"], [row["subject"].split()[-1] for row in new])
+        self.assertTrue(all(row["status"] == "New" and "version" not in row["impact_reason"] for row in new))
+
+    def test_new_finding_impact_uses_snapshot_risk(self):
+        current = analyze(batch(component("4"), route("/private", exposure="Private", auth="None"),
+                                advisories=[advisory()]))
+        changes = [c for c in changes_between(analyze(batch()), current) if c["kind"] == "Finding"]
+        risks = {f["id"]: f["risk"] for f in current["findings"]}
+        self.assertEqual(2, len(changes))
+        self.assertTrue(all(c["status"] == "New" and c["impact"] == risks[c["subject"]] for c in changes))
+        self.assertGreater(changes[0]["impact"], changes[1]["impact"])

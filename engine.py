@@ -959,6 +959,8 @@ def _change_impact(kind, previous, current, status):
                 return max(55, min(99, current["risk"])), "Applicable advisory priority increased"
         if current.get("kev") is True and previous.get("kev") is not True and after == "Needs review":
             return 73, "New KEV listing requires verification"
+    if kind == "Finding" and status == "New":
+        return current["risk"], f"New finding: {current['verdict']}"
     if kind == "Asset":
         def public_nonprod(asset):
             return asset.get("exposure") == "Public" and asset.get("environment", {}).get("label") in ENVIRONMENTS[1:]
@@ -984,9 +986,13 @@ def _change_impact(kind, previous, current, status):
             return impact, description
         if public and current.get("observed", True) and (previous.get("exposure") != "Public" or not previous.get("observed", True)):
             return 82, "New observed public API exposure"
+        if status == "New":
+            if not current.get("observed", True):
+                return 30, "New API in documentation only"
+            return {"Partner": 58, "Private": 40}.get(current["exposure"], 46), "New observed API"
     if kind == "Infrastructure" and current.get("kind") == "certificate":
         return 68, "Certificate observation added" if status == "New" else "Certificate observation changed"
-    if kind in {"Technology", "API"}:
+    if status == "Changed" and kind in {"Technology", "API"}:
         label = "Software" if kind == "Technology" else "API"
         version = current.get("version")
         if version != previous.get("version") and version not in {"", None, "Unknown"}:
