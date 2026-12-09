@@ -159,7 +159,7 @@ def watch(folder, store, stop):
                 result = store.add(batch)
                 seen[path] = fingerprint
                 if result["created"]:
-                    print(f"Imported {path.name} ({result['quarantined']} quarantined observation rows)", flush=True)
+                    print(f"Imported {path.name} ({result['quarantined']} quarantined evidence rows)", flush=True)
             except EvidenceError as error:
                 seen[path] = fingerprint
                 print(f"Skipped {path.name} ({error})", flush=True)

@@ -14,19 +14,25 @@ SEED = 4226
 FOLDS = 5
 CUES = {
     "Production": ("prod", "production", "live", "customer", "public"),
-    "UAT": ("uat", "acceptance", "staging", "stg", "stage", "preview", "preprod", "pre", "beta"),
+    "UAT": ("uat", "acceptance", "staging", "stg", "stage", "preview", "preprod", "pre"),
     "QA": ("qa", "quality", "verification", "regression"),
     "Development": ("dev", "development", "developer", "feature", "branch"),
     "Testing": ("test", "testing", "integration", "smoke", "runner", "int", "nonprod"),
     "Sandbox": ("sandbox", "lab", "playground", "trial", "demo"),
 }
 WORD = re.compile(r"[a-z]+")
+PREPROD = re.compile(r"\bpre[- ]prod(?:uction)?\b", re.I)
 CUE_WORDS = frozenset(word for cues in CUES.values() for word in cues)
+EXACT_HOST_CUES = {
+    "prod": "Production", "production": "Production", "uat": "UAT", "staging": "UAT", "stg": "UAT", "preprod": "UAT",
+    "qa": "QA", "dev": "Development", "development": "Development", "test": "Testing", "testing": "Testing", "sandbox": "Sandbox",
+}
+EXACT_HOST_CONFIDENCE = .75
 HINTS = {"staging_tls": "Let's Encrypt staging issuer", "noindex_header": "X-Robots-Tag noindex", "basic_auth": "HTTP Basic authentication"}
 
 
 def _features(name, context):
-    hostname = set(WORD.findall(name.casefold()))
+    hostname = set(WORD.findall(PREPROD.sub("preprod", name.casefold())))
     title = set(WORD.findall(context.get("page_title", "").casefold()))
     words = hostname | title
     metadata_cues = int(bool(title & CUE_WORDS))
@@ -42,7 +48,7 @@ def _features(name, context):
         words.add("basic_auth")
         header_cue = True
     corroborated = bool(hostname & CUE_WORDS) or metadata_cues + int(header_cue) >= 2
-    return words, corroborated
+    return words, corroborated, hostname
 
 
 def _synthetic_rows():
@@ -72,7 +78,7 @@ def _synthetic_rows():
 
 def _train(rows):
     counts = {label: Counter() for label in ENVIRONMENTS}
-    for _, label, (words, _) in rows:
+    for _, label, (words, _, _) in rows:
         counts[label].update(words)
     vocabulary = set().union(*counts.values())
     denominators = {label: sum(inventory.values()) + len(vocabulary) for label, inventory in counts.items()}
@@ -80,7 +86,7 @@ def _train(rows):
 
 
 def _predict(features, model):
-    words, corroborated = features
+    words, corroborated, _ = features
     counts, vocabulary, denominators = model
     available = words & vocabulary
     if not available:
@@ -100,11 +106,23 @@ EXAMPLES = _synthetic_rows()
 MODEL = _train(EXAMPLES)
 
 
+def _classify(features, model):
+    words, _, hostname = features
+    exact = sorted(hostname & EXACT_HOST_CUES.keys())
+    labels = {EXACT_HOST_CUES[word] for word in exact}
+    mixed = any(word in other_cues for label, other_cues in CUES.items() if label not in labels for word in words)
+    has_metadata = bool(words - hostname)
+    if len(labels) == 1 and not mixed and not has_metadata:
+        return next(iter(labels)), EXACT_HOST_CONFIDENCE, exact, "hostname rules"
+    label, confidence, signals = _predict(features, model)
+    return label, confidence, signals, "Naive Bayes"
+
+
 def classify_environment(value, authoritative=None, context=None):
     if authoritative in ENVIRONMENTS:
         return {"label": authoritative, "confidence": 1, "model": "registry", "signals": ["Recorded environment tag"]}
-    label, confidence, signals = _predict(_features(value, context or {}), MODEL)
-    return {"label": label, "confidence": confidence, "model": "Naive Bayes",
+    label, confidence, signals, method = _classify(_features(value, context or {}), MODEL)
+    return {"label": label, "confidence": confidence, "model": method,
             "signals": [HINTS.get(word, word) for word in signals] or ["No recognized environment cues"]}
 
 
@@ -137,10 +155,10 @@ def environment_report():
         model = _train(row for row in EXAMPLES if row[0] != fold)
         for row_fold, label, features in EXAMPLES:
             if row_fold == fold:
-                prediction, confidence, _ = _predict(features, model)
+                prediction, confidence, _, _ = _classify(features, model)
                 predictions.append((fold, label, prediction, confidence))
     return {
-        "algorithm": "Multinomial Naive Bayes", "dataset": "Synthetic labeled naming and HTTP metadata",
+        "algorithm": "Exact hostname rules and multinomial Naive Bayes", "dataset": "Synthetic labeled naming and HTTP metadata",
         "training_rows": len(EXAMPLES), "abstention_threshold": THRESHOLD, "seed": SEED,
         **evaluation_summary(predictions, ENVIRONMENTS),
     }

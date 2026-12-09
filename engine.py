@@ -20,6 +20,9 @@ SIGNAL_TYPES = {
 }
 DOCUMENT_SOURCES = {"openapi", "graphql", "wsdl"}
 HTTP_METHODS = frozenset(("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "TRACE"))
+ADMIN_TYPES = re.compile(r"\b(?:admin(?:istration|istrative)?|management console|control panel)\b", re.I)
+ADMIN_SEGMENTS = {"admin", "administrator", "administration", "admin-console", "admin-panel", "admin-ui",
+                  "management-console", "control-panel", "wp-admin"}
 OWNERSHIP_THRESHOLD = .76
 KINDS = {"dns", "certificate", "infrastructure", "component", "endpoint", "dependency", "profile"}
 NAME = re.compile(r"(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9][a-z0-9-]{0,62}$")
@@ -267,10 +270,6 @@ def _store_observation(asset, item, ref, scope):
     data = item["data"]
     weight = SIGNAL_TYPES[item["source"]]
     if kind == "component":
-        if item["source"] == "http_metadata" and not data.get("qualifier"):
-            distro = re.search(r"\bBanner names ([^;]{1,32}); vendor backports\b", text(item.get("evidence"), 230), re.I)
-            if distro and DISTRO.search(distro[1]):
-                data = {**data, "qualifier": distro[1]}
         _add_component(asset, data, ref, weight)
     elif kind == "endpoint":
         route = text(data.get("path"), 200)
@@ -293,7 +292,20 @@ def _store_observation(asset, item, ref, scope):
         records = asset["endpoint_records"]
         previous = records.get(key, {}).get("data", {})
         _keep_observation(records, key, endpoint, ref, weight)
-        merged = records[key]["data"]
+        record = records[key]
+        merged = record["data"]
+        family = "observed_auth" if endpoint["observed"] else "documented_auth"
+        candidates = record.setdefault("auth_candidates", {})
+        strength = (_auth_state(endpoint["auth"]) != "unknown", weight)
+        if family not in candidates or strength > candidates[family][0]:
+            candidates[family] = (strength, endpoint["auth"], ref)
+        observed_auth = candidates.get("observed_auth")
+        documented_auth = candidates.get("documented_auth")
+        selected = observed_auth if observed_auth and observed_auth[0][0] else documented_auth or observed_auth
+        merged["auth"] = selected[1]
+        merged["auth_basis"] = "Observed" if selected is observed_auth else "Contract"
+        merged["auth_evidence"] = [selected[2]]
+        merged["admin"] = bool(previous.get("admin") or (endpoint["observed"] and data.get("admin") is True))
         merged["documented"] = bool(previous.get("documented") or endpoint["documented"])
         merged["observed"] = bool(previous.get("observed") or endpoint["observed"])
         merged["documentation"] = merged["documentation"] or previous.get("documentation") or endpoint["documentation"]
@@ -335,10 +347,6 @@ def _store_observation(asset, item, ref, scope):
             _keep_observation(asset["infrastructure_records"], key, {"kind": kind, **display}, ref, weight)
     elif kind == "profile":
         title = text(data.get("page_title"), 160)
-        if not title and item["source"] == "http_metadata":
-            legacy_title = re.fullmatch(r"Responded with HTTP \d{3} to the public internet\. Page title: '(.{1,80})'\.",
-                                        text(item.get("evidence"), 230))
-            title = legacy_title[1] if legacy_title else ""
         for key, value in (("page_title", title), ("x_robots_tag", text(data.get("x_robots_tag"), 160))):
             if value:
                 _environment_context(asset, key, value, ref, weight)
@@ -441,6 +449,7 @@ def _finish_asset(asset, evidence, ownership_path=None):
             for identity, record in sorted(asset.pop(key + "_records").items())
         ]
     for endpoint in asset["endpoints"]:
+        endpoint["decisive_evidence"] = list(dict.fromkeys(endpoint.pop("auth_evidence") + endpoint["decisive_evidence"]))
         if endpoint["documented"]:
             endpoint["basis"] = "Documented and observed" if endpoint["observed"] else "Documented only"
         else:
@@ -453,7 +462,8 @@ def _model_card():
     return {
         **environment_report(),
         "attribution": _ownership_report(),
-        "rules": ["Registry fields override inferred labels.", "Ownership graph link strengths and decay are fixed.", "Scope, applicability and risk use deterministic rules."],
+        "rules": ["Registry fields override inferred labels. Unambiguous hostname cues use a fixed confidence of 75%.",
+                  "Ownership links weaken with group size and traversal distance.", "Scope, applicability and risk use deterministic rules."],
         "learned": ["Environment classification learns token likelihoods.", "Ownership corroboration learns source-family weights."],
     }
 
@@ -488,6 +498,17 @@ def _observation_error(row):
     return ""
 
 
+def _quarantine(quarantined, collection, index, reason):
+    quarantined.append({"collection": collection, "row": index, "reason": reason})
+
+
+def _batch_records(batch, collection, limit):
+    values = batch.get(collection, [])
+    if not isinstance(values, list) or len(values) > limit:
+        raise EvidenceError(f"{collection} must be a list containing at most {limit} rows.")
+    return enumerate(values, 1)
+
+
 def analyze(batch):
     if not isinstance(batch, dict) or batch.get("schema") != "atlas/v1":
         raise EvidenceError("Expected an atlas/v1 evidence batch.")
@@ -500,28 +521,35 @@ def analyze(batch):
     evidence = {}
     assets = {}
     rejected = 0
-    for index, row in enumerate(rows(batch, "registry", 1000)):
-        name = host(row.get("name"))
-        if not name or not in_scope(name, scope):
+    quarantined = []
+    for index, row in _batch_records(batch, "registry", 1000):
+        name = host(row.get("name")) if isinstance(row, dict) else ""
+        if not name:
+            _quarantine(quarantined, "registry", index, "Expected a registry row with a valid hostname or address.")
+            continue
+        if not in_scope(name, scope):
             rejected += 1
             continue
         if name in assets:
-            raise EvidenceError("Registry contains duplicate asset names.")
-        ref = f"REG-{index+1:03d}"
+            _quarantine(quarantined, "registry", index, "Duplicate registry asset name.")
+            continue
+        if row.get("at") is not None:
+            try:
+                timestamp(row["at"])
+            except EvidenceError:
+                _quarantine(quarantined, "registry", index, "Invalid registry timestamp.")
+                continue
+        ref = f"REG-{index:03d}"
         evidence[ref] = _observation_evidence({**row, "source": "registry"}, ref, captured)
         assets[name] = _new_asset(name, row, ref)
-    observations = batch.get("observations", [])
-    if not isinstance(observations, list) or len(observations) > 4000:
-        raise EvidenceError("observations must be a list of up to 4,000 rows.")
-    quarantined = []
-    for index, row in enumerate(observations, 1):
+    for index, row in _batch_records(batch, "observations", 4000):
         subject = host(row.get("subject")) if isinstance(row, dict) else ""
         if subject and not in_scope(subject, scope):
             rejected += 1
             continue
         error = _observation_error(row)
         if error:
-            quarantined.append({"row": index, "reason": error})
+            _quarantine(quarantined, "observations", index, error)
             continue
         ref = f"OBS-{index:03d}"
         evidence[ref] = _observation_evidence(row, ref, captured)
@@ -531,61 +559,92 @@ def analyze(batch):
         asset["historical_only"] &= row["source"] == "historical_dns" or certificate_only
         asset["evidence"].append(ref)
         _store_observation(asset, row, ref, scope)
-    _import_boms(batch, assets, scope, evidence, captured)
+    rejected += _import_boms(batch, assets, scope, evidence, captured, quarantined)
     return _analyze_finished(batch, org, captured, scope, rejected, quarantined, assets, evidence)
 
 
-def _import_boms(batch, assets, scope, evidence, captured):
-    for index, entry in enumerate(rows(batch, "boms", 15)):
-        name = host(entry.get("asset"))
-        if not name or not in_scope(name, scope):
-            raise EvidenceError("An SBOM must be assigned to an in-scope asset.")
+def _import_boms(batch, assets, scope, evidence, captured, quarantined):
+    excluded = 0
+    for index, entry in _batch_records(batch, "boms", 15):
+        name = host(entry.get("asset")) if isinstance(entry, dict) else ""
+        if not name:
+            _quarantine(quarantined, "boms", index, "An SBOM needs an asset hostname or address.")
+            continue
+        if not in_scope(name, scope):
+            excluded += 1
+            continue
         bom = entry.get("document")
         if not isinstance(bom, dict) or bom.get("bomFormat") != "CycloneDX":
-            raise EvidenceError("Expected a CycloneDX JSON SBOM.")
-        components = rows(bom, "components", 300)
+            _quarantine(quarantined, "boms", index, "Expected a CycloneDX JSON SBOM.")
+            continue
+        try:
+            components = list(_batch_records(bom, "components", 300))
+        except EvidenceError as error:
+            _quarantine(quarantined, "boms", index, str(error))
+            continue
+        valid_components = []
+        for component_index, component in components:
+            if isinstance(component, dict):
+                package = package_url_key(component.get("purl"))
+                if not package:
+                    name_field = text(component.get("name"), 49)
+                    group = text(component.get("group"), 40) or "sbom"
+                    package = product_key(f"{group}/{name_field}") if name_field else ""
+                if package:
+                    valid_components.append((package, component))
+                    continue
+            _quarantine(quarantined, f"boms[{index}].components", component_index, "Component needs a valid package identity.")
+        if components and not valid_components:
+            continue
         asset = assets.setdefault(name, _new_asset(name))
         asset["sources"].add("sbom")
         asset["historical_only"] = False
-        ref = f"BOM-{index+1:03d}"
+        ref = f"BOM-{index:03d}"
         asset["evidence"].append(ref)
         evidence[ref] = _observation_evidence({
             "source": "sbom", "kind": "component",
-            "evidence": f"CycloneDX {text(bom.get('specVersion'), 12) or 'JSON'} inventory, {len(components)} components",
+            "evidence": f"CycloneDX {text(bom.get('specVersion'), 12) or 'JSON'} inventory, {len(valid_components)} valid components",
         }, ref, captured)
-        for component in components:
-            package = package_url_key(component.get("purl"))
-            if not package:
-                group = text(component.get("group"), 40) or "sbom"
-                package = f"{group}/{text(component.get('name'), 49)}"
+        for package, component in valid_components:
             _add_component(asset, {"product": package, "version": component.get("version"), "category": "Open source"}, ref, .9)
             if product_key(package):
                 _keep_observation(asset["dependency_records"], package + "|Open-source package", {
                     "vendor": package, "category": "Open-source component", "relation": "Open-source package",
                     "criticality": 3, "products": [canonical_product(package)],
                 }, ref, .90)
+    return excluded
 
 
-def _advisories(batch, evidence, captured):
+def _advisories(batch, evidence, captured, quarantined):
     result = {}
-    for index, row in enumerate(rows(batch, "advisories", 650)):
+    for index, row in _batch_records(batch, "advisories", 650):
+        if not isinstance(row, dict):
+            _quarantine(quarantined, "advisories", index, "Expected an advisory object.")
+            continue
         identifier = text(row.get("id"), 40).upper()
         product = canonical_product(row.get("product"))
         if not re.fullmatch(r"(?:CVE-\d{4}-\d{4,9}|DEMO-[A-Z0-9-]{3,26})", identifier) or not product:
-            raise EvidenceError(f"Advisory {index+1} needs a recognized identifier and product key.")
+            _quarantine(quarantined, "advisories", index, "Advisory needs a recognized identifier and product key.")
+            continue
         conditions = row.get("requires", {})
         if not isinstance(conditions, dict) or len(conditions) > 20 or any(not product_key(key) or type(value) not in (str, bool) for key, value in conditions.items()):
-            raise EvidenceError(f"Invalid applicability conditions for {identifier}.")
-        ref = f"ADV-{index+1:03d}"
+            _quarantine(quarantined, "advisories", index, "Invalid applicability conditions.")
+            continue
+        legacy_range = {key: row.get(key, "") for key in ("lower", "upper", "exact")}
+        try:
+            ranges = rows(row, "ranges", 32) if "ranges" in row else [legacy_range]
+        except EvidenceError as error:
+            _quarantine(quarantined, "advisories", index, str(error))
+            continue
+        if not ranges:
+            _quarantine(quarantined, "advisories", index, "Advisory must declare at least one affected range.")
+            continue
+        ref = f"ADV-{index:03d}"
         evidence[ref] = _observation_evidence({
             "source": text(row.get("source"), 32) or "advisory",
             "evidence": text(row.get("evidence"), 230) or f"Imported advisory for {product}",
             "kind": "advisory",
         }, ref, captured)
-        legacy_range = {key: row.get(key, "") for key in ("lower", "upper", "exact")}
-        ranges = rows(row, "ranges", 32) if "ranges" in row else [legacy_range]
-        if not ranges:
-            raise EvidenceError(f"Advisory {identifier} must declare at least one affected range.")
         clause = {
             "ranges": [{
                 **{key: text(interval.get(key), 64) for key in ("lower", "upper", "exact")},
@@ -632,27 +691,30 @@ def _range_match(seen, version, qualifier, interval):
 
 def _applicability(asset, component, advisory):
     outcomes = [_clause_applicability(asset, component, clause) for clause in advisory["clauses"]]
-    verdict, reason, refs = min(outcomes, key=lambda outcome: ("Applicable", "Needs review", "Not applicable").index(outcome[0]))
+    verdict, reason, refs, basis = min(outcomes, key=lambda outcome: ("Applicable", "Needs review", "Not applicable").index(outcome[0]))
     if verdict == "Not applicable":
-        refs = [ref for _, _, evidence in outcomes for ref in evidence]
-    return verdict, reason, refs
+        refs = [ref for _, _, evidence, _ in outcomes for ref in evidence]
+        if any(outcome[3] != basis for outcome in outcomes):
+            reason = "Recorded versions or prerequisites rule out every affected clause."
+            basis = "multiple_exclusions"
+    return verdict, reason, refs, basis
 
 
 def _clause_applicability(asset, component, advisory):
     version_refs = component["decisive_evidence"] + advisory["evidence"]
     seen = normalized_version(component["version"])
     if component["conflict"]:
-        return "Needs review", "Inventory sources report conflicting versions.", component["evidence"]
+        return "Needs review", "Inventory sources report conflicting versions.", component["evidence"], "conflicting_versions"
     qualifier = component["qualifier"]
     matches = [_range_match(seen, component["version"], qualifier, interval) for interval in advisory["ranges"]] if seen is not None else []
     if matches and all(match is False for match in matches):
-        return "Not applicable", "Observed version falls outside the recorded affected ranges.", version_refs
+        return "Not applicable", "Observed version falls outside the recorded affected ranges.", version_refs, "outside_range"
     if PRERELEASE.search(qualifier):
-        return "Needs review", "Pre-release version requires vendor-specific interpretation.", version_refs
+        return "Needs review", "Pre-release version requires vendor-specific interpretation.", version_refs, "prerelease"
     if DISTRO.search(qualifier):
-        return "Needs review", "distro may backport fixes", version_refs
+        return "Needs review", "distro may backport fixes", version_refs, "distro"
     if True not in matches:
-        return "Needs review", "Version or advisory range requires vendor-specific interpretation.", version_refs
+        return "Needs review", "Version or advisory range requires vendor-specific interpretation.", version_refs, "uncertain_range"
     missing, weak, fact_refs = [], [], []
     for fact, expected in advisory["requires"].items():
         if fact not in asset["facts"]:
@@ -663,14 +725,14 @@ def _clause_applicability(asset, component, advisory):
         if asset["fact_strength"][fact] < .80:
             weak.append(fact)
         elif asset["facts"][fact] != expected:
-            return "Not applicable", f"Required applicability condition {fact} is explicitly absent.", [fact_ref, *advisory["evidence"]]
+            return "Not applicable", f"Required applicability condition {fact} is explicitly absent.", [fact_ref, *advisory["evidence"]], "absent_prerequisite"
     if weak:
-        return "Needs review", "Missing reliable context for " + ", ".join(weak + missing) + ".", fact_refs + version_refs
+        return "Needs review", "Missing reliable context for " + ", ".join(weak + missing) + ".", fact_refs + version_refs, "missing_context"
     if missing:
-        return "Needs review", "Missing context for " + ", ".join(missing) + ".", version_refs + fact_refs
+        return "Needs review", "Missing context for " + ", ".join(missing) + ".", version_refs + fact_refs, "missing_context"
     if component["confidence"] < .72:
-        return "Needs review", "Version evidence is below the corroboration threshold.", version_refs
-    return "Applicable", "Product, version bounds, and recorded preconditions agree.", version_refs + fact_refs
+        return "Needs review", "Version evidence is below the corroboration threshold.", version_refs, "weak_version"
+    return "Applicable", "Product, version bounds, and recorded preconditions agree.", version_refs + fact_refs, "affected"
 
 
 def _priority(asset, component, advisory, verdict):
@@ -699,10 +761,10 @@ def _priority(asset, component, advisory, verdict):
 
 
 def _auth_state(value):
-    value = value.casefold().strip()
-    if value in {"none", "no auth", "no authentication", "unauthenticated", "anonymous", "public / none"}:
+    value = text(value, 65).casefold()
+    if value.startswith(("none", "no auth", "unauthenticated", "anonymous", "public / none")):
         return "none"
-    if value in {"unknown", "unspecified", "unverified", "not recorded"}:
+    if not value or value.startswith(("unknown", "unspecified", "unverified", "not recorded", "optional")):
         return "unknown"
     return "declared"
 
@@ -742,7 +804,7 @@ def _posture_findings(asset, captured):
         reason = "Observed evidence has insufficient corroboration for registry ownership." if weak_ownership else "Corroborated observations identify an asset outside the registry."
         add("POSTURE-SHADOW", "Asset missing from registry", reason,
             "Assign an owner and reconcile the asset with the inventory.", 4 if weak_ownership else 3, attribution, asset["evidence"])
-    if public and re.search(r"\badmin(?:istration|istrative)?\b", asset["type"], re.I):
+    if public and ADMIN_TYPES.search(asset["type"]):
         add("POSTURE-ADMIN", "Public administrative interface", "The asset is recorded as an administrative interface with public exposure.",
             "Restrict administrative access to an approved identity-aware entry point.", 8, attribution, exposure_refs)
     certificates = [row for row in asset["infrastructure"] if row["kind"] == "certificate" and row.get("expires")]
@@ -764,14 +826,20 @@ def _posture_findings(asset, captured):
                 "Require TLS 1.2 or newer and confirm the service configuration.", 6, row["confidence"], row["evidence"], row["id"])
     for route in asset["endpoints"]:
         auth = _auth_state(route["auth"])
-        if route["observed"] and (not route["documented"] or auth == "none"):
+        if route["observed"] and (not route["documented"] or auth != "declared"):
             status = "has documented evidence" if route["documented"] else "is observed without a contract"
-            title = "Observed unauthenticated endpoint" if auth == "none" else "Undocumented observed endpoint"
+            contract_only = auth == "none" and route.get("auth_basis") == "Contract"
+            title = "Endpoint with no authentication in its contract" if contract_only else (
+                "Observed unauthenticated endpoint" if auth == "none" else
+                "Authentication needs verification" if route["documented"] else "Undocumented observed endpoint")
+            explanation = "The contract declares no authentication. Runtime authentication is unverified." if contract_only else (
+                f"Authentication is {route['auth'].lower()}.")
             add("POSTURE-API-AUTH", title,
-                f"{route['method']} {route['path']} {status}. Authentication is {route['auth'].lower()}.",
+                f"{route['method']} {route['path']} {status}. {explanation}",
                 "Document the route and verify its intended authentication policy.", 7, route["confidence"], route["evidence"], route["id"],
-                verdict="Needs review" if auth == "unknown" else "Applicable", exposure=route["exposure"])
-        if route["observed"] and route["exposure"] == "Public" and re.search(r"(?:^|/)admin(?:/|$)", route["path"], re.I):
+                verdict="Needs review" if auth == "unknown" or contract_only else "Applicable", exposure=route["exposure"])
+        admin_route = route.get("admin") or ADMIN_SEGMENTS.intersection(unquote(route["path"]).casefold().split("/"))
+        if route["observed"] and route["exposure"] == "Public" and admin_route:
             add("POSTURE-ADMIN", "Public administrative interface", f"An observation marks {route['path']} as public.",
                 "Restrict administrative access to an approved identity-aware entry point.", 8, route["confidence"],
                 route["evidence"], route["id"], exposure="Public")
@@ -784,7 +852,7 @@ def _analyze_finished(batch, org, captured, scope, rejected, quarantined, assets
     asset_list = [_finish_asset(asset, evidence, paths.get(asset["id"])) for asset in assets.values()]
     asset_list.sort(key=lambda asset: (-asset["criticality"], asset["id"]))
     advisories = defaultdict(list)
-    for item in _advisories(batch, evidence, captured):
+    for item in _advisories(batch, evidence, captured, quarantined):
         advisories[item["product"]].append(item)
     findings, endpoints, dependency_edges, infrastructure, impact_paths = [], [], [], [], []
     vendors = {}
@@ -794,13 +862,13 @@ def _analyze_finished(batch, org, captured, scope, rejected, quarantined, assets
         findings.extend(_posture_findings(asset, captured))
         for component in asset["components"]:
             for advisory in advisories[component["product"]]:
-                verdict, rationale, decisive = _applicability(asset, component, advisory)
+                verdict, rationale, decisive, basis = _applicability(asset, component, advisory)
                 priority, breakdown = _priority(asset, component, advisory, verdict)
                 confidence = min(component["confidence"], asset["attribution"]["confidence"]) if verdict != "Needs review" else min(.55, component["confidence"], asset["attribution"]["confidence"])
                 finding = {
                     **advisory, "id": f"{name}|{advisory['id']}|{component['product']}", "advisory": advisory["id"],
                     "ranges": [interval for clause in advisory["clauses"] for interval in clause["ranges"]],
-                    "asset": name, "version": component["version"], "verdict": verdict, "reason": rationale,
+                    "asset": name, "version": component["version"], "verdict": verdict, "reason": rationale, "applicability_basis": basis,
                     "risk": priority, "factors": breakdown, "confidence": round(confidence, 2),
                     "kind": "advisory", "urgent": advisory["kev"] is True and verdict == "Applicable" and asset["exposure"] == "Public",
                     "decisive_evidence": list(dict.fromkeys(decisive)),
@@ -875,23 +943,55 @@ def _analyze_finished(batch, org, captured, scope, rejected, quarantined, assets
 def _change_impact(kind, previous, current, status):
     if status == "No longer seen":
         return 24, "Absent from the newer complete snapshot"
-    if kind == "Finding" and current.get("kev") is True:
-        if current["verdict"] == "Applicable" and (not previous.get("kev") or previous.get("verdict") != "Applicable"):
-            return 100, "New applicable KEV finding"
-        if previous.get("kev") is not True:
+    if kind == "Finding" and current.get("kind") != "posture":
+        before, after = previous.get("verdict"), current["verdict"]
+        if before == "Applicable" and after == "Not applicable":
+            reason = ("Applicable finding moved out of the affected range" if current.get("applicability_basis") == "outside_range"
+                      else "Applicable finding is no longer applicable")
+            return max(68, min(99, previous.get("risk", 0))), reason
+        if after == "Applicable":
+            if current.get("kev") is True and (previous.get("kev") is not True or before != after):
+                return 100, "New applicable KEV finding"
+            if before != after:
+                return max(55, min(99, current["risk"])), "New applicable advisory finding"
+            if current["risk"] > previous.get("risk", 0):
+                return max(55, min(99, current["risk"])), "Applicable advisory priority increased"
+        if current.get("kev") is True and previous.get("kev") is not True and after == "Needs review":
             return 73, "New KEV listing requires verification"
     if kind == "Asset":
         def public_nonprod(asset):
             return asset.get("exposure") == "Public" and asset.get("environment", {}).get("label") in ENVIRONMENTS[1:]
         if public_nonprod(current) and not public_nonprod(previous):
             return 94, "New public non-production exposure"
-    if kind == "API" and current.get("observed", True) and _auth_state(current["auth"]) == "none":
-        if not previous or not previous.get("observed", True) or _auth_state(previous["auth"]) != "none" or (current["exposure"] == "Public" and previous.get("exposure") != "Public"):
-            return (92 if current["exposure"] == "Public" else 76), "New unauthenticated API exposure"
+        if current.get("exposure") == "Public" and previous.get("exposure") != "Public":
+            return 78, "New public asset exposure"
+    if kind == "API":
+        def observed_no_auth(item):
+            return bool(item) and item.get("observed", True) and _auth_state(item.get("auth")) == "none"
+        public = current["exposure"] == "Public"
+        contract = current.get("auth_basis") == "Contract"
+        new_auth_evidence = (not observed_no_auth(previous) or (public and previous.get("exposure") != "Public")
+                             or previous.get("auth_basis") == "Contract" and not contract)
+        if observed_no_auth(current) and new_auth_evidence:
+            if contract:
+                return (82 if public else 63), "Observed API has no authentication in its contract"
+            impact, description = {
+                "Public": (92, "New public unauthenticated API exposure"),
+                "Partner": (76, "New unauthenticated partner API"),
+                "Private": (52, "New private unauthenticated API"),
+            }.get(current["exposure"], (62, "Unauthenticated API observed with unverified exposure"))
+            return impact, description
+        if public and current.get("observed", True) and (previous.get("exposure") != "Public" or not previous.get("observed", True)):
+            return 82, "New observed public API exposure"
     if kind == "Infrastructure" and current.get("kind") == "certificate":
-        return 68, "Certificate observation changed"
-    if kind == "Technology" or current.get("version") != previous.get("version"):
-        return 54, "Software or API version changed"
+        return 68, "Certificate observation added" if status == "New" else "Certificate observation changed"
+    if kind in {"Technology", "API"}:
+        label = "Software" if kind == "Technology" else "API"
+        version = current.get("version")
+        if version != previous.get("version") and version not in {"", None, "Unknown"}:
+            return (54, f"{label} version changed") if previous.get("version") not in {"", None, "Unknown"} else (48, f"{label} version first recorded")
+        if kind == "Technology" and previous and bool(current.get("conflict")) != bool(previous.get("conflict")):
+            return 56, "Software version conflict detected" if current.get("conflict") else "Software version conflict cleared"
     return 35, "Inventory or evidence updated"
 
 
@@ -900,10 +1000,10 @@ def changes_between(previous, current):
         return []
     domains = (
         ("Asset", "assets", ("exposure", "owner", "business", "historical_only", "environment")),
-        ("API", "endpoints", ("auth", "basis", "exposure", "version", "observed")),
+        ("API", "endpoints", ("auth", "auth_basis", "basis", "exposure", "version", "observed")),
         ("Infrastructure", "infrastructure", ("value", "ip", "ports", "tls", "expires", "fingerprint")),
         ("Finding", "findings", ("verdict", "version", "risk", "kev")),
-        ("Dependency", "dependencies", ("criticality", "relation", "business")),
+        ("Dependency", "dependencies", ("criticality", "relation", "business", "subresource_integrity")),
     )
     changes = []
 
@@ -936,6 +1036,11 @@ def changes_between(previous, current):
         identity = (asset, product)
         before, after = old.get(identity), new[identity]
         if not before or before["version"] != after["version"] or before["conflict"] != after["conflict"]:
-            detail = f"{before['version'] or 'Unknown'} → {after['version'] or 'Unknown'}" if before else f"Observed version {after['version'] or 'Unknown'}"
+            if before and before["version"] == after["version"]:
+                detail = "Conflicting version evidence detected" if after["conflict"] else "Conflicting version evidence cleared"
+            elif before:
+                detail = f"{before['version'] or 'Unknown'} → {after['version'] or 'Unknown'}"
+            else:
+                detail = f"Observed version {after['version'] or 'Unknown'}"
             record_change("Technology", "Changed" if before else "New", f"{asset}|{product}", detail, before or {}, after)
     return sorted(changes, key=lambda change: (-change["impact"], change["kind"], change["subject"]))

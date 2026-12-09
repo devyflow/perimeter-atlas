@@ -6,10 +6,10 @@ window.atlasHosting = (() => {
   const demoKey = "perimeter-atlas-hosted-followup-v1";
   const tracks = [
     ["Asset", "assets", ["exposure", "owner", "business", "historical_only", "environment"]],
-    ["API", "endpoints", ["auth", "basis", "exposure", "version", "observed"]],
+    ["API", "endpoints", ["auth", "auth_basis", "basis", "exposure", "version", "observed"]],
     ["Infrastructure", "infrastructure", ["value", "ip", "ports", "tls", "expires", "fingerprint"]],
     ["Finding", "findings", ["verdict", "version", "risk", "kev"]],
-    ["Dependency", "dependencies", ["criticality", "relation", "business"]],
+    ["Dependency", "dependencies", ["criticality", "relation", "business", "subresource_integrity"]],
   ];
   let history = [];
   let advanced = false;
@@ -28,20 +28,54 @@ window.atlasHosting = (() => {
 
   function changeImpact(kind, status, previous, current) {
     if (status === "No longer seen") return [24, "Absent from the newer complete snapshot"];
-    if (kind === "Finding" && current.kev === true) {
-      if (current.verdict === "Applicable" && (!previous.kev || previous.verdict !== "Applicable")) return [100, "New applicable KEV finding"];
-      if (previous.kev !== true) return [73, "New KEV listing requires verification"];
+    if (kind === "Finding" && current.kind !== "posture") {
+      const before = previous.verdict, after = current.verdict;
+      if (before === "Applicable" && after === "Not applicable") {
+        const reason = current.applicability_basis === "outside_range" ?
+          "Applicable finding moved out of the affected range" : "Applicable finding is no longer applicable";
+        return [Math.max(68, Math.min(99, previous.risk ?? 0)), reason];
+      }
+      if (after === "Applicable") {
+        if (current.kev === true && (previous.kev !== true || before !== after)) return [100, "New applicable KEV finding"];
+        const score = Math.max(55, Math.min(99, current.risk));
+        if (before !== after) return [score, "New applicable advisory finding"];
+        if (current.risk > (previous.risk ?? 0)) return [score, "Applicable advisory priority increased"];
+      }
+      if (current.kev === true && previous.kev !== true && after === "Needs review") return [73, "New KEV listing requires verification"];
     }
     const nonprod = item => item.exposure === "Public" && ["UAT", "QA", "Development", "Testing", "Sandbox"].includes(item.environment?.label);
     if (kind === "Asset" && nonprod(current) && !nonprod(previous)) return [94, "New public non-production exposure"];
-    const unauthenticated = item => item.observed !== false &&
-      ["none", "no auth", "no authentication", "unauthenticated", "anonymous", "public / none"].includes(item.auth?.trim().toLowerCase());
-    if (kind === "API" && unauthenticated(current) &&
-        (!unauthenticated(previous) || current.exposure === "Public" && current.exposure !== previous.exposure)) {
-      return [current.exposure === "Public" ? 92 : 76, "New unauthenticated API exposure"];
+    if (kind === "Asset" && current.exposure === "Public" && previous.exposure !== "Public") return [78, "New public asset exposure"];
+    if (kind === "API") {
+      const noAuth = item => item.observed !== false && /^(none|no auth|unauthenticated|anonymous|public \/ none)/i.test(item.auth?.trim() || "");
+      const isPublic = current.exposure === "Public", contract = current.auth_basis === "Contract";
+      const newAuthEvidence = !noAuth(previous) || isPublic && previous.exposure !== "Public" ||
+        previous.auth_basis === "Contract" && !contract;
+      if (noAuth(current) && newAuthEvidence) {
+        if (contract) return [isPublic ? 82 : 63, "Observed API has no authentication in its contract"];
+        return {
+          Public: [92, "New public unauthenticated API exposure"],
+          Partner: [76, "New unauthenticated partner API"],
+          Private: [52, "New private unauthenticated API"],
+        }[current.exposure] || [62, "Unauthenticated API observed with unverified exposure"];
+      }
+      if (isPublic && current.observed !== false && (previous.exposure !== "Public" || previous.observed === false)) {
+        return [82, "New observed public API exposure"];
+      }
     }
-    if (kind === "Infrastructure" && current.kind === "certificate") return [68, "Certificate observation changed"];
-    if (kind === "Technology" || (current.version ?? null) !== (previous.version ?? null)) return [54, "Software or API version changed"];
+    if (kind === "Infrastructure" && current.kind === "certificate") {
+      return [68, status === "New" ? "Certificate observation added" : "Certificate observation changed"];
+    }
+    if (kind === "Technology" || kind === "API") {
+      const label = kind === "Technology" ? "Software" : "API";
+      const known = version => version != null && version !== "" && version !== "Unknown";
+      if (current.version !== previous.version && known(current.version)) {
+        return known(previous.version) ? [54, label + " version changed"] : [48, label + " version first recorded"];
+      }
+      if (kind === "Technology" && status === "Changed" && Boolean(current.conflict) !== Boolean(previous.conflict)) {
+        return [56, current.conflict ? "Software version conflict detected" : "Software version conflict cleared"];
+      }
+    }
     return [35, "Inventory or evidence updated"];
   }
 
@@ -81,7 +115,9 @@ window.atlasHosting = (() => {
       const earlier = oldComponents.get(id);
       const current = newComponents.get(id);
       if (!earlier || earlier.version !== current.version || earlier.conflict !== current.conflict) {
-        const detail = earlier ? (earlier.version || "Unknown") + " → " + (current.version || "Unknown") : "Observed version " + (current.version || "Unknown");
+        const detail = earlier && earlier.version === current.version ?
+          (current.conflict ? "Conflicting version evidence detected" : "Conflicting version evidence cleared") :
+          earlier ? (earlier.version || "Unknown") + " → " + (current.version || "Unknown") : "Observed version " + (current.version || "Unknown");
         results.push(makeChange("Technology", earlier ? "Changed" : "New", id, detail, earlier || {}, current));
       }
     }

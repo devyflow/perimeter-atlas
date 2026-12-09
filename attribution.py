@@ -3,13 +3,13 @@
 from collections import defaultdict
 from heapq import heappop, heappush
 from ipaddress import ip_address, ip_network
-from itertools import combinations
+from math import sqrt
 import re
 
 
 RELIABILITY = {"shared certificate SAN": .95, "shared IP": .80, "shared netblock": .48,
                "shared CNAME": .75, "similar hostname": .52}
-MAX_GROUP_SIZE = 24
+FULL_WEIGHT_GROUP_SIZE = 24
 HOP_DECAY = .83
 MAX_HOPS = 3
 GENERIC = {"admin", "api", "app", "beta", "dev", "gateway", "int", "pre", "prod",
@@ -54,16 +54,18 @@ def ownership_paths(assets, sources, scope):
                 for member in identity:
                     if member in assets:
                         add("shared certificate SAN", identity, member, refs)
-    edges = defaultdict(dict)
-    for (feature, _), members in groups.items():
-        if not 2 <= len(members) <= MAX_GROUP_SIZE:
+    memberships = defaultdict(list)
+    for group_id, ((feature, _), members) in enumerate(sorted(groups.items())):
+        if len(members) < 2:
             continue
-        for left, right in combinations(sorted(members), 2):
-            relation = edges[left].setdefault(right, {})
-            relation.setdefault(feature, set()).update(members[left] | members[right])
-            edges[right][left] = relation
+        weight = RELIABILITY[feature] * min(1, sqrt(FULL_WEIGHT_GROUP_SIZE / len(members)))
+        members = {name: (refs, min((sources.get(ref, 0) for ref in refs), default=0))
+                   for name, refs in sorted(members.items())}
+        group = (group_id, feature, weight, members)
+        for name in members:
+            memberships[name].append(group)
 
-    best, states, pending = {}, {}, []
+    best, states, pending, expanded = {}, {}, [], set()
     for name, asset in sorted(assets.items()):
         if asset["registered"]:
             heappush(pending, (-1.0, 0, name, (name,), ()))
@@ -81,16 +83,22 @@ def ownership_paths(assets, sources, scope):
             }
         if hops == MAX_HOPS:
             continue
-        for neighbour, features in sorted(edges[name].items()):
-            if neighbour in nodes or assets[neighbour]["registered"]:
+        for group_id, feature, weight, members in memberships[name]:
+            refs, strength = members[name]
+            # At a given hop and reliability, the heap visits the strongest sender first.
+            # Expand each shared group once for that sender class without materializing pairs.
+            expansion = (group_id, hops, strength)
+            if expansion in expanded:
                 continue
-            feature, refs = max(features.items(), key=lambda item: RELIABILITY[item[0]])
-            strength = min((sources.get(ref, 0) for ref in refs), default=0)
-            link = RELIABILITY[feature] * (.65 + .35 * strength)
-            next_confidence = confidence * link * (HOP_DECAY if hops else 1)
-            if next_confidence <= states.get((neighbour, hops + 1), 0):
-                continue
-            states[neighbour, hops + 1] = next_confidence
-            step = {"from": name, "to": neighbour, "feature": feature, "evidence": sorted(refs)}
-            heappush(pending, (-next_confidence, hops + 1, neighbour, (*nodes, neighbour), (*steps, step)))
+            expanded.add(expansion)
+            for neighbour, (other_refs, other_strength) in members.items():
+                if neighbour in nodes or assets[neighbour]["registered"]:
+                    continue
+                link = weight * (.65 + .35 * min(strength, other_strength))
+                next_confidence = confidence * link * (HOP_DECAY if hops else 1)
+                if next_confidence <= states.get((neighbour, hops + 1), 0):
+                    continue
+                states[neighbour, hops + 1] = next_confidence
+                step = {"from": name, "to": neighbour, "feature": feature, "evidence": sorted(refs | other_refs)}
+                heappush(pending, (-next_confidence, hops + 1, neighbour, (*nodes, neighbour), (*steps, step)))
     return best

@@ -58,6 +58,8 @@ The demo organization, addresses, advisories, enrichment values and outcomes are
 
 Use **Evidence intake** to upload approved OpenAPI 3 or Swagger 2.0 JSON, GraphQL introspection JSON, WSDL XML, CycloneDX JSON or an existing certificate export. Assign each contract and SBOM to a hostname or exact IP in scope. The certificate importer accepts JSON rows with newline-delimited names in name_value and optional issuer_name, not_after, and id. Preview shows records accepted and names excluded. Select **Load sample exports** to try synthetic input files.
 
+GraphQL introspection and WSDL imports provide endpoint-level documentation evidence. Atlas records the configured GraphQL endpoint and SOAP service addresses. GraphQL fields, SOAP operations, and runtime reachability are outside that inventory.
+
 Contract evidence declares routes and authentication schemes. A separate observation establishes exposure or reachability. Each intake snapshot is partial and retains the fields used for analysis.
 
 Import a UTF-8 JSON file through **Import evidence** or atomically move it into the local inbox folder. The importer accepts a plain atlas/v1 batch or the synthetic collector fixture wrapper. The offline archive formatter checks retained evidence before emitting a partial batch. The watcher detects new batches every two seconds. The browser refreshes while visible. Import mode uses a separate timeline from the synthetic demo. Duplicate inputs are idempotent.
@@ -68,6 +70,7 @@ Import a UTF-8 JSON file through **Import evidence** or atomically move it into 
 | organization, label, captured | Workspace identity, snapshot label, and ISO 8601 capture time with a time zone. |
 | scope.roots, scope.addresses | Authorized domain roots and exact IP addresses. Non-global IPs require boolean scope.allow_private. |
 | completeness | Use full for comparable coverage. Batches with quarantined rows are treated as partial and suppress disappearance reports. |
+| quarantine | Malformed observations, registry entries, advisories, SBOMs, and individual SBOM components appear in Methodology with their collection, row and reason. Invalid batch headers, scope objects, and top-level list limits reject the batch. |
 | registry | Named assets with expected owners, business functions, environments, and criticality on a 1–5 scale. |
 | observations | Authorized DNS, certificate, infrastructure, technology, profile, API, or dependency records. Each has an in-scope subject, source, kind, data object, and redacted evidence description. |
 | advisories | Product keys, package URLs or CPEs with affected version ranges, optional requires facts, CVSS, EPSS (0–1), KEV membership, score date and remediation. Ranges support inclusive and exclusive bounds or exact versions. The legacy lower/upper/exact fields remain accepted. |
@@ -75,13 +78,15 @@ Import a UTF-8 JSON file through **Import evidence** or atomically move it into 
 
 See the fixtures for complete examples and the [collector export guide](docs/collector.md) for the offline import contract. Redact credentials, private keys, customer data and unrelated payload content from evidence.
 
+Use structured observation fields for evidence that drives analysis. Examples include the page_title in a profile, qualifier on a component, and admin on an observed endpoint. The prose summary is displayed in the evidence drawer.
+
 ## Evaluation coverage
 
 | Rubric dimension | Weight | Prototype evidence |
 | --- | ---: | --- |
 | External asset discovery | 15% | Scope-filtered owner inventory, DNS, certificate, historical DNS, network and cloud evidence. |
 | Asset attribution | 10% | Registry ownership, normalized identities, source-family classifier, shadow inventory, and uncertainty. |
-| Website and API inventory | 10% | Website and portal assets with REST, SOAP and GraphQL routes, auth, exposure, and documentation. |
+| Website and API inventory | 10% | Website and portal assets, observed routes, and REST, SOAP and GraphQL endpoint documentation with authentication and exposure provenance. |
 | Environment classification | 5% | Explicit owner tags and an abstaining Naive Bayes classifier. |
 | Technology and version detection | 10% | Component inventories and CycloneDX data, conflicting-version handling, and version diffs. |
 | CVE mapping accuracy | 10% | Explicit ranges, observed product identity, contextual applicability, and missing-evidence handling. |

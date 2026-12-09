@@ -32,10 +32,12 @@ class ReleaseRegressions(unittest.TestCase):
         self.assertEqual("Applicable", verdict("1.4", upper="", exact="1.4")["verdict"])
         self.assertEqual("Not applicable", verdict("1.5", upper="", exact="1.4")["verdict"])
 
-    def test_unusable_range_reviews_and_empty_range_is_rejected(self):
+    def test_unusable_range_reviews_and_empty_range_is_quarantined(self):
         self.assertEqual("Needs review", verdict("2.4.49", ranges=[{"upper": "unknown"}])["verdict"])
-        with self.assertRaisesRegex(EvidenceError, "at least one affected range"):
-            verdict("2.4.49", ranges=[])
+        output = analyze(batch(component("2.4.49"), advisories=[advisory(ranges=[])]))
+        self.assertFalse(output["findings"])
+        self.assertNotIn("ADV-001", output["evidence"])
+        self.assertIn("at least one affected range", output["quarantined"][0]["reason"])
 
     def test_weak_applicability_fact_leaves_missing_context(self):
         for state in ("Enabled", "Disabled"):

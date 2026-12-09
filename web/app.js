@@ -329,8 +329,9 @@ function methodology(snapshot) {
     '<p>Scope comes from authorized domains and addresses in the imported batch. Registry entries have explicit ownership. Other assets receive a source-family evidence score from a local logistic regression model and are flagged for review when evidence is weak.</p>' +
     '<p>Supported inputs include DNS, retained certificate records, infrastructure and gateway exports, version observations, a normalized advisory list, and CycloneDX JSON SBOMs.</p>' +
     '<p>' + snapshot.excluded + ' out-of-scope record(s) excluded in the latest batch.</p>' +
-    (snapshot.quarantined?.length ? '<h3>Quarantined observations</h3>' +
-      table(["Input row", "Reason"], snapshot.quarantined, row => [esc(row.row), esc(row.reason)], "Quarantined observations") : "") + "</section>" +
+    (snapshot.quarantined?.length ? '<h3>Quarantined evidence</h3>' +
+      table(["Collection", "Input row", "Reason"], snapshot.quarantined,
+        row => [esc(row.collection || "observations"), esc(row.row), esc(row.reason)], "Quarantined evidence") : "") + "</section>" +
     (model.learned ? '<section class="panel info"><h2>Learned models and fixed rules</h2><h3>Learned</h3><p>' +
       esc(model.learned.join(" ")) + "</p><h3>Rules</h3><p>" + esc(model.rules.join(" ")) + "</p></section>" : "") +
     (model.folds ? evaluation(model, "Synthetic environment evaluation", "abstains below " + pct(model.abstention_threshold), "Synthetic") :
@@ -554,7 +555,7 @@ function presentDetails(kind, id) {
     title = item.method + " " + item.path;
     subtitle = item.protocol + " · " + item.asset;
     body = detailSection("Route facts", facts({
-      Version: item.version, Authentication: item.auth, Exposure: item.exposure, Environment: item.environment,
+      Version: item.version, Authentication: item.auth, "Authentication evidence": item.auth_basis || "Unknown", Exposure: item.exposure, Environment: item.environment,
       "Evidence basis": item.basis || "Imported record",
       Documentation: item.documented ? item.documentation || "Documented" : "Undocumented",
     }));
