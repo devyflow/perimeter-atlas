@@ -20,3 +20,4 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
       - run: python -B -m unittest -v
+      - run: python -B tools/verify_release.py
