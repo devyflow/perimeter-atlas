@@ -10,7 +10,7 @@ In the synthetic Checkout case, the provider inventory records gateway **3.1.9**
 
 The hosted demo starts with synthetic snapshots. A stateless Vercel function processes each upload. The app keeps the analyzed history in the visitor’s browser tab and uses no server-side snapshot database. The local edition keeps imported history in SQLite and watches the local inbox.
 
-The live check made **3 DNS requests and 1 CT request**, with **0 requests to the target**. Two A records and three wildcard certificate issuances covered the project hostname. The snapshot identifies Vercel from the hostname. Project ownership remains unverified and service exposure is Unknown. [Live discovery proof](https://perimeter-atlas-round2.vercel.app/#guide) · [Replay the capture](docs/collector.md#replay-the-published-validation)
+The live check made **3 DNS requests and 1 CT request**, with **0 requests to the target**. Two A records and three wildcard certificate issuances covered the project hostname. The snapshot identifies Vercel from the hostname. Project ownership remains unverified and service exposure is Unknown. [Live discovery proof](https://paridhi-devyflow.vercel.app/#guide) · [Replay the capture](docs/collector.md#replay-the-published-validation)
 
 ## Known limitations
 
@@ -52,7 +52,9 @@ python -B tools/verify_release.py
 
 ## Two-minute walkthrough
 
-Open **How it works** and choose **Start demo** to begin at the morning review. After replaying the follow-up, **Restart demo** returns to that opening view. You can rehearse repeatedly in the same browser.
+Open **Check the gateway version**, read why the warning applies to version 3.1.9, then choose **See the record after the patch**. The later record shows version 3.2.1. Close the details and choose **Restart demo** to return to the morning review. **More tools** opens the additional inventory and source views.
+
+**Where does my data go?** explains storage in the current edition. On the hosted demo, select **My imported records** and expand that help to clear this tab’s saved imports. Restarting the practice case preserves imported records.
 
 For the live discovery check, point to the **Live discovery proof** before starting the synthetic demo. The receipt records each provider response and explains why exposure remains Unknown.
 
@@ -62,7 +64,7 @@ For the live discovery check, point to the **Live discovery proof** before start
 | 20–40 seconds | **Assets** → filter “dev-admin”, then **APIs** → filter “/api/preview” | Show the public development system outside the registry and its undocumented route. |
 | 40–60 seconds | **Findings** → filter “Legacy identity” | Show how a reliable configuration record excludes the advisory because the required feature is disabled. |
 | 60–80 seconds | **Overview** → choose **PillarPay** → select the business service node | Highlight a supplier → asset → service path. Open **Suppliers** to see separate SaaS and open-source groups. |
-| 80–105 seconds | **Replay next snapshot** → **Top changes since last scan** | Show the checkout patch and how changes in exposure, routes, certificates and versions are ranked. |
+| 80–105 seconds | **Replay next snapshot** → **What changed since the last snapshot?** | Show the checkout patch and how changes in exposure, routes, certificates and versions are ranked. |
 | 105–120 seconds | **Methodology** → **Coverage** | Show the five synthetic folds, confusion matrix and calibration table. Open Coverage to locate the implementation of each workflow. |
 
 The demo organization, addresses, advisories, enrichment values and outcomes are synthetic. The cross-validation tables report agreement on a fixed-seed, noisy synthetic dataset.

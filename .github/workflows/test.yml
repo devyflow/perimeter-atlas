@@ -21,3 +21,4 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - run: python -B -m unittest -v
       - run: python -B tools/verify_release.py
+      - run: node --test tools/test_hosted_history.cjs

@@ -56,7 +56,7 @@ function current() {
 }
 
 function intro(snapshot) {
-  if (!snapshot) return ["Import an atlas/v1 evidence batch to start a local workspace.", "No snapshot loaded"];
+  if (!snapshot) return ["A snapshot is a dated copy of the records you import.", "No records loaded"];
   const coverage = snapshot.completeness === "partial" ? " · Partial batch" : "";
   const quarantine = snapshot.quarantined?.length ? " · " + snapshot.quarantined.length + " quarantined rows" : "";
   return [snapshot.label + " · " + fmt(snapshot.captured) + coverage + quarantine, snapshot.demo ? "Synthetic demo" : "Imported records"];
@@ -65,10 +65,15 @@ function intro(snapshot) {
 function updateNavigation() {
   const nav = $("navigation");
   const active = {shadow: "assets", "api-risk": "apis"}[currentSection] || currentSection;
-  nav.innerHTML = Object.entries(sections).filter(([, [, , icon]]) => icon).map(([id, [label, , graphic]]) =>
+  const primary = ["overview", "findings", "changes", "guide"];
+  const expanded = nav.querySelector("details")?.open || !primary.includes(active);
+  const link = ([id, [label, , graphic]]) =>
     '<a class="nav-link" href="#' + id + '"' + (id === active ? ' aria-current="page"' : "") +
-    '><svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + graphic + '"></path></svg>' + label + "</a>"
-  ).join("");
+    '><svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + graphic + '"></path></svg>' + label + "</a>";
+  const more = Object.entries(sections).filter(([id, [, , icon]]) => icon && !primary.includes(id));
+  nav.innerHTML = primary.map(id => link([id, sections[id]])).join("") +
+    "<details" + (expanded ? " open" : "") + '><summary>More tools</summary><div class="more-links">' +
+    more.map(link).join("") + "</div></details>";
   if (matchMedia("(max-width: 720px)").matches) {
     const selected = nav.querySelector('[aria-current="page"]');
     if (selected) nav.scrollLeft = Math.max(0, selected.offsetLeft - nav.offsetLeft - 6);
@@ -141,10 +146,10 @@ function metrics(snapshot) {
   const shadow = snapshot.assets.filter(asset => !asset.registered);
   const applicable = snapshot.findings.filter(item => item.verdict === "Applicable");
   const rows = [
-    ["Observed assets", snapshot.assets.length, shadow.length + " outside registry", ""],
-    ["API routes", snapshot.endpoints.length, snapshot.endpoints.filter(item => !item.documented).length + " undocumented", ""],
-    ["Applicable findings", applicable.length, applicable.filter(item => item.risk >= 85).length + " urgent", "risk-number"],
-    ["Third parties", snapshot.third_parties.length, snapshot.dependencies.length + " observed relationships", ""],
+    ["Sites and systems", snapshot.assets.length, shadow.length + " missing from the owner’s list", ""],
+    ["API routes", snapshot.endpoints.length, snapshot.endpoints.filter(item => !item.documented).length + " missing from the API docs", ""],
+    ["Issues that apply", applicable.length, applicable.filter(item => item.risk >= 85).length + " urgent", "risk-number"],
+    ["External suppliers", snapshot.third_parties.length, snapshot.dependencies.length + " links to assets", ""],
   ];
   return '<dl class="metrics">' + rows.map(([label, value, extra, className]) =>
     "<div><dt>" + label + '</dt><dd class="' + className + '">' + value + '</dd><span>' + extra + "</span></div>"
@@ -152,15 +157,15 @@ function metrics(snapshot) {
 }
 
 function svgNode(x, y, label, short, tone, kind, id, width = 160) {
-  const color = { vendor: "#9be1b9", asset: "#f0d480", ops: "#c4d0eb" }[tone];
+  const color = { vendor: "#c3bcff", asset: "#ffd18a", ops: "#b8dcff" }[tone];
   const title = label.length > 23 ? label.slice(0, 21) + "…" : label;
   const subtitle = short.length > 24 ? short.slice(0, 22) + "…" : short;
   return '<g class="graph-node" tabindex="0" role="button" aria-label="' + esc(label + ", " + short) +
     '" data-kind="' + esc(kind) + '" data-id="' + esc(id) + '"><title>' + esc(label + " — " + short) + '</title>' +
-    '<rect x="' + x + '" y="' + y + '" rx="7" width="' + width + '" height="48" fill="#294b3e" stroke="#527e6b"/>' +
+    '<rect x="' + x + '" y="' + y + '" rx="7" width="' + width + '" height="48" fill="#2c294b" stroke="#56527e"/>' +
     '<circle cx="' + (x + 11) + '" cy="' + (y + 16) + '" r="3.3" fill="' + color + '"/>' +
-    '<text x="' + (x + 20) + '" y="' + (y + 19) + '" fill="#f4fcf7" font-size="11.4" font-weight="620">' + esc(title) + '</text>' +
-    '<text x="' + (x + 20) + '" y="' + (y + 34) + '" fill="#c6ddcf" font-size="9.8">' + esc(subtitle) + "</text></g>";
+    '<text x="' + (x + 20) + '" y="' + (y + 19) + '" fill="#f5f4fc" font-size="11.4" font-weight="620">' + esc(title) + '</text>' +
+    '<text x="' + (x + 20) + '" y="' + (y + 34) + '" fill="#c8c6dd" font-size="9.8">' + esc(subtitle) + "</text></g>";
 }
 
 function graph(snapshot) {
@@ -170,7 +175,8 @@ function graph(snapshot) {
   const vendorChoices = suppliers.map(x => ({...x, kind: "vendor", choice: "vendor:" + x.id}));
   const assetChoices = snapshot.assets.map(x => ({...x, kind: "asset", choice: "asset:" + x.id}));
   const types = [...vendorChoices, ...assetChoices];
-  const chosen = types.find(x => x.choice === graphChoice) || types[0];
+  const chosen = types.find(x => x.choice === graphChoice) ||
+    (snapshot.demo && vendorChoices.find(x => x.name === "PillarPay")) || types[0];
   const supplier = chosen.kind === "vendor";
   graphChoice = chosen.choice;
   const linked = chosen.kind === "vendor" ? snapshot.assets.filter(row => chosen.assets.includes(row.id)).slice(0, 3) : [chosen];
@@ -200,7 +206,7 @@ function graph(snapshot) {
     return '<path class="impact-edge' + (path?.id === pathChoice ? " selected" : "") + '" data-path="' + esc(path?.id) +
       '" d="M' + (x1 + width) + " " + (middle + 24) + " C198 " + (middle + 24) + " 195 " +
       (y + 24) + " " + x2 + " " + (y + 24) + ' M' + (x2 + width) + " " + (y + 24) + " H" + x3 +
-      '" stroke="#74af99" stroke-width="1.2" fill="none"/>' +
+      '" stroke="#7a74af" stroke-width="1.2" fill="none"/>' +
       svgNode(x2, y, asset.name.replace(".northstar.test", ""), asset.business, "asset", "asset", asset.id, width) +
       (path ? svgNode(x3, y, path.business, "Impact " + path.risk + " / 100", "ops", "path", path.id, width) :
         svgNode(x3, y, title, target ? label : asset.type, "ops", targetType, targetId, width));
@@ -222,10 +228,10 @@ function graph(snapshot) {
   return '<div class="panel-top"><div><h2>Dependency impact</h2><p>Follow a supplier path or inspect an asset and its findings.</p></div>' +
     '<div class="node-controls"><label class="sr-only" for="graph-filter">Choose a supplier or asset</label><select id="graph-filter">' + options + "</select></div></div>" +
     '<div class="graph"><svg viewBox="0 0 595 ' + height + '" aria-label="' + esc(chosen.name + " dependency graph") +
-    '"><defs><pattern id="grid" width="15" height="15" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r=".6" fill="#385444"/></pattern></defs>' +
+    '"><defs><pattern id="grid" width="15" height="15" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r=".6" fill="#3b3854"/></pattern></defs>' +
     '<rect width="595" height="' + height + '" fill="url(#grid)"/>' +
-    '<text x="22" y="22" fill="#c4dece" font-size="10">' + label + '</text><text x="221" y="22" fill="#c4dece" font-size="10">Affected assets</text>' +
-    '<text x="421" y="22" fill="#c4dece" font-size="10">' + (paths.size ? "Business service" : "Technology or finding") + "</text>" + columns + root + "</svg></div>" + mobile +
+    '<text x="22" y="22" fill="#c7c4de" font-size="10">' + label + '</text><text x="221" y="22" fill="#c7c4de" font-size="10">Affected assets</text>' +
+    '<text x="421" y="22" fill="#c7c4de" font-size="10">' + (paths.size ? "Business service" : "Technology or finding") + "</text>" + columns + root + "</svg></div>" + mobile +
     '<div class="graph-legend"><span><i class="key-dot key-vendor"></i>' + esc(label) + '</span><span><i class="key-dot key-asset"></i>Asset</span>' +
     '<span><i class="key-dot key-ops"></i>' + (paths.size ? "Service impact" : "Component or risk") + "</span>" +
     (chosen.assets?.length > 3 ? "<span>Showing 3 of " + chosen.assets.length + " assets</span>" : "") + "</div>";
@@ -233,14 +239,28 @@ function graph(snapshot) {
 
 function overview(snapshot) {
   const queue = snapshot.findings.filter(item => item.verdict === "Applicable").slice(0, 5);
-  const queueHtml = '<section class="panel"><div class="panel-top"><div><h2>Remediation queue</h2><p>Applicable findings by priority score</p></div><a class="jump" href="#findings">View findings</a></div>' +
+  const queueHtml = '<section class="panel"><div class="panel-top"><div><h2>What needs fixing?</h2><p>Issues that apply, ordered by priority</p></div><a class="jump" href="#findings">View findings</a></div>' +
     (queue.length ? '<ol class="queue">' + queue.map(item => '<li><button type="button" data-kind="finding" data-id="' + esc(item.id) +
       '"><span><strong>' + esc(item.title) + "</strong>" + sub(item.asset + " · " + pct(item.confidence) + " confidence") +
       "</span>" + riskGrade(item.risk) + "</button></li>").join("") + "</ol>" : '<p class="empty">No applicable findings in this snapshot.</p>') + "</section>";
   const summaries = state.timeline.slice(-4).map(record => '<div class="snapshot' + (snapshot.id === record.id ? " current" : "") +
     '"><strong>' + esc(record.label) + "</strong>" + sub(record.assets + " assets · " + record.applicable + " applicable") + "</div>").join("");
-  return metrics(snapshot) + '<div class="overview-grid"><section class="panel topology" id="topology">' + graph(snapshot) + "</section>" + queueHtml +
-    '</div><div class="stack"><section class="panel"><div class="panel-top"><div><h2>Top changes since last scan</h2><p>' +
+  const payment = snapshot.demo && snapshot.findings.find(row => row.title === "Payment gateway update required");
+  const afterPatch = demoView === "followup";
+  const firstCase = payment ? '<section class="first-case" aria-labelledby="first-case-title"><div><span class="case-label">Practice case · fictional company</span>' +
+    '<h2 id="first-case-title">' + (afterPatch ? 'Did the patch fix Checkout?' : 'Does Checkout need a patch?') + '</h2><p>' +
+    (afterPatch ? 'Compare the new version with the supplier’s warning. You can restart the demo to revisit the earlier record.' :
+      'A supplier warned about its payment software. Check which version the Checkout team was running.') +
+    '</p></div><button class="button primary" type="button" data-kind="finding" data-id="' + esc(payment.id) + '">' +
+    (afterPatch ? 'Inspect the patched version' : 'Check the gateway version') + '</button></section>' : "";
+  const glossary = '<details class="metric-help"><summary>What do these numbers count?</summary><dl>' +
+    '<dt>Sites and systems</dt><dd>Distinct assets identified in this set of records.</dd>' +
+    '<dt>API routes</dt><dd>Ways software can ask a service to do something. Some come from documentation alone.</dd>' +
+    '<dt>Issues that apply</dt><dd>Findings supported by the available records. The queue lists the highest priority first.</dd>' +
+    '<dt>External suppliers</dt><dd>Outside providers and software packages linked to these assets.</dd>' +
+    '<dt>Priority and confidence</dt><dd>Priority ranks what to review first, out of 100. Confidence summarizes the supporting evidence. It is not a measured chance of an incident.</dd></dl></details>';
+  return firstCase + metrics(snapshot) + glossary + '<div class="overview-grid"><section class="panel topology" id="topology">' + graph(snapshot) + "</section>" + queueHtml +
+    '</div><div class="stack"><section class="panel"><div class="panel-top"><div><h2>What changed since the last snapshot?</h2><p>' +
     state.changes.length + ' evidence-backed changes</p></div><a class="jump" href="#changes">View timeline</a></div>' +
     changesTable(state.changes.slice(0, 5)) + '<div class="time-rail">' + summaries + "</div></section></div>";
 }
@@ -383,7 +403,7 @@ function coverage() {
     ["Evidence-backed findings and confidence scoring", ["findings", "method"], ["engine.py", "web/app.js"]],
   ];
   const screenLinks = names => names.map(name => '<a class="jump" href="#' + name + '">' + esc(sections[name][0]) + "</a>").join(" · ");
-  const fileLinks = names => names.map(name => '<a class="jump" href="https://github.com/devyflow/perimeter-atlas/blob/main/' +
+  const fileLinks = names => names.map(name => '<a class="jump" href="https://github.com/devyflow/paridhi/blob/main/' +
     name + '"><code>' + esc(name) + "</code></a>").join(" · ");
   return '<div class="stack"><section class="panel info"><h2>Engineering workflows</h2>' +
     table(["Task", "Demo screens", "Implementation"], tasks, ([title, screens, files, detail]) =>
@@ -395,18 +415,19 @@ function coverage() {
 
 function guide() {
   return '<div class="stack guide">' +
-    '<section class="panel info"><h2>From evidence to a decision</h2>' +
+    '<section class="panel info"><h2>Start with the Checkout practice case</h2><p>Northstar is a fictional company. Open its gateway record to find out whether a supplier warning applies, then compare the version after the patch. Everything you need is already loaded.</p>' +
+    '<div class="guide-actions"><a class="button primary" href="#overview" data-start-demo>Start demo</a></div></section>' +
+    '<section class="panel info"><h2>Using your own files</h2>' +
     '<ol class="guide-steps"><li><h3>Import an approved export</h3><p>Upload an evidence batch or combine API contracts, certificate records and SBOMs in Evidence intake. ' +
     'Paridhi checks scope, reports malformed rows and stores the accepted evidence as a dated snapshot.</p></li>' +
     '<li><h3>Read the deciding evidence</h3><p>Paridhi links observations to assets and compares recorded versions and configuration facts with advisory ranges. ' +
     'Open a finding for its verdict, confidence, source, time and remediation.</p></li>' +
     '<li><h3>Follow the impact and compare</h3><p>Select a business service in the supplier graph to trace its dependency. ' +
     'Import a newer batch with the same organization and scope to see the most important changes first.</p></li></ol>' +
-    '<div class="guide-actions"><a class="button primary" href="#overview" data-start-demo>Start demo</a>' +
-    '<a class="jump" href="#evidence">Try evidence intake</a></div></section>' +
+    '<div class="guide-actions"><a class="jump" href="#evidence">Try evidence intake</a></div></section>' +
     '<section class="panel info"><h2>Live discovery proof</h2><div id="live-discovery-proof">' +
     '<p>Public DNS and certificate records for the project hostname were imported into Paridhi.</p>' +
-    '</div><a class="jump" href="https://github.com/devyflow/perimeter-atlas/blob/main/docs/release-audit.md#live-passive-discovery-verification">Read the verification audit</a></section>' +
+    '</div><a class="jump" href="https://github.com/devyflow/paridhi/blob/main/docs/release-audit.md#live-passive-discovery-verification">Read the verification audit</a></section>' +
     '<section class="panel info"><h2>Follow the checkout case</h2><dl class="guide-walkthrough">' +
     '<dt><a class="jump" href="#overview">Overview</a></dt><dd>Open <strong>Payment gateway update required</strong> and read the version evidence and priority factors.</dd>' +
     '<dt><a class="jump" href="#assets">Assets</a> and <a class="jump" href="#apis">APIs</a></dt><dd>Find <strong>dev-admin</strong> and its undocumented <strong>/api/preview</strong> route.</dd>' +
@@ -453,6 +474,10 @@ function draw() {
   $("page-subtitle").textContent = currentSection === "evidence" ? "Turn approved exports into a scoped evidence snapshot." : subtitle;
   $("organization").textContent = snapshot?.organization || "Paridhi";
   $("origin-label").textContent = label;
+  $("snapshot-storage").textContent = workspace === "demo" ? "Fictional sample records" :
+    (hosting ? "Imports saved in this tab" : "SQLite on this computer");
+  $("clear-imports").hidden = !(hosting && workspace === "import" && snapshot);
+  $("upload-disclosure").hidden = !(hosting && (workspace === "import" || currentSection === "evidence"));
   $("advance").hidden = workspace !== "demo" || !snapshot || ["evidence", "guide", "coverage"].includes(currentSection);
   $("advance").disabled = mutating;
   $("advance").textContent = demoView === "initial" ? "Replay next snapshot" : "Restart demo";
@@ -487,7 +512,7 @@ function draw() {
     return;
   }
   if (!snapshot) {
-    content.innerHTML = '<section class="panel info"><h2>No imported evidence yet</h2><p>Use Import evidence for a prepared evidence batch or open <a class="jump" href="#evidence">Evidence intake</a> to combine standard exports for your approved scope.</p></section>';
+    content.innerHTML = '<section class="panel info"><h2>Your imported workspace is empty</h2><p>Choose <strong>Import evidence</strong> to load an approved file. To explore without uploading anything, <a class="jump" href="#overview" data-start-demo>try the Checkout practice case</a>.</p></section>';
     return;
   }
   indexDetails(snapshot);
@@ -623,6 +648,13 @@ function presentDetails(kind, id) {
       "<p>Decisive references are unavailable in this snapshot.</p>") +
     detailSection("Confidence", '<p class="drawer-confidence">' + pct(confidence) + "</p>")) +
     evidenceBlock(allRefs, evidenceRegistry, decisive) + body;
+  if (snapshot.demo && kind === "finding" && item.title === "Payment gateway update required") {
+    const version = "<strong>Version " + esc(item.version) + "</strong>";
+    const sampleResult = demoView === "initial"
+      ? '<p>' + version + ' falls in the range covered by the supplier’s warning. Payments SRE owns the fix.</p><button type="button" class="button primary" data-compare-patch>See the record after the patch</button>'
+      : '<p>' + version + ' falls outside the affected range. This warning no longer applies to Checkout.</p>';
+    $("detail-body").insertAdjacentHTML("afterbegin", '<section class="case-verdict"><h3>What this means for Checkout</h3>' + sampleResult + '</section>');
+  }
   if (!details.open) {
     focusReturn = document.activeElement;
     details.showModal();
@@ -657,6 +689,22 @@ document.addEventListener("change", event => {
   $("graph-filter").focus();
 });
 details.addEventListener("close", () => focusReturn?.focus());
+details.addEventListener("click", async event => {
+  const button = event.target.closest("[data-compare-patch]");
+  if (!button || mutating) return;
+  button.disabled = true;
+  mutating = true;
+  try {
+    if (await refresh(true, "followup")) {
+      const payment = current()?.findings.find(row => row.title === "Payment gateway update required");
+      if (payment && details.open) presentDetails("finding", payment.id);
+    }
+  } finally {
+    mutating = false;
+    button.disabled = false;
+    $("advance").disabled = false;
+  }
+});
 
 function route() {
   const requested = location.hash.slice(1);
@@ -741,8 +789,20 @@ $("advance").addEventListener("click", async () => {
 });
 route();
 if (hosting) {
-  $("snapshot-storage").textContent = "Browser session";
-  $("hosted-evidence-disclosure").hidden = false;
+  $("storage-explanation").textContent = "The practice case is fictional and starts before the patch when you reload. The hosted service processes each file you upload. This tab keeps up to 12 analyzed snapshots across refreshes when browser storage is available. Switch to My imported records to review or clear them. Use the local edition for confidential files.";
+  $("clear-imports").addEventListener("click", async () => {
+    if (!window.confirm("Clear all imported records saved by Paridhi in this tab?")) return;
+    try {
+      hosting.clearImports();
+    } catch {
+      showNotice("Your browser blocked access to tab storage. Close this tab to end the session.", true);
+      return;
+    }
+    location.hash = "overview";
+    await switchWorkspace("import");
+    $("data-help").querySelector("summary").focus();
+    showNotice("This tab’s saved imports have been cleared.");
+  });
 }
 refresh(true);
 setInterval(() => {

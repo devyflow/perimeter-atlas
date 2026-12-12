@@ -23,7 +23,7 @@
       <nav id="navigation" aria-label="Workspace"></nav>
       <div class="source-status">
         <span class="status-light" aria-hidden="true"></span>
-        <div><strong>Evidence monitor</strong><span id="snapshot-storage">Local snapshots</span></div>
+        <div><strong>Data source</strong><span id="snapshot-storage">Fictional sample records</span></div>
       </div>
     </aside>
     <div class="main-column">
@@ -35,8 +35,8 @@
         <div class="toolbar-actions">
           <label class="sr-only" for="workspace">Data workspace</label>
           <select id="workspace">
-            <option value="demo">Demo workspace</option>
-            <option value="import">Imported evidence</option>
+            <option value="demo">Practice with sample data</option>
+            <option value="import">My imported records</option>
           </select>
           <button class="button" id="import" type="button">Import evidence</button>
           <input type="file" id="evidence-file" accept=".json,application/json" hidden>
@@ -50,7 +50,12 @@
           </div>
           <button class="button primary" id="advance" type="button" hidden>Replay next snapshot</button>
         </section>
-        <p id="hosted-evidence-disclosure" class="hosted-disclosure" hidden>Use approved exports for hosted analysis. Imports are processed by the hosted service and retained in this browser tab. Use the local edition for confidential evidence.</p>
+        <details class="storage-help" id="data-help">
+          <summary>Where does my data go?</summary>
+          <p id="storage-explanation">The sample company uses fictional records. On the local edition, imported records are saved in a SQLite database on this computer. Restart demo replays the sample company.</p>
+          <button type="button" class="button" id="clear-imports" hidden>Clear this tab’s imported records</button>
+        </details>
+        <p class="hosted-disclosure" id="upload-disclosure" hidden>Use approved files for hosted analysis. The analyzed records are saved in this tab. For confidential files, use the local edition.</p>
         <div id="notice" role="status" aria-live="polite" hidden></div>
         <div id="content" aria-busy="true">
           <section id="evidence" class="initial-intake panel info" aria-labelledby="initial-intake-title">

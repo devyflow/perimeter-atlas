@@ -12,6 +12,7 @@ window.atlasHosting = (() => {
     ["Dependency", "dependencies", ["criticality", "relation", "business", "subresource_integrity"]],
   ];
   let history = [];
+  let historyRevision = 0;
   let advanced = false;
   let demoData;
   try {
@@ -149,13 +150,15 @@ window.atlasHosting = (() => {
   }
 
   async function addBatch(init) {
+    const revision = historyRevision;
     const response = await fetch("/api/evidence?mode=analyze", init);
     if (!response.ok) return response;
     const {snapshot} = await response.json();
+    if (revision !== historyRevision) return reply({error: "This import was cancelled when the tab’s history was cleared."}, 409);
     const prior = history[0];
     if (prior && (prior.organization !== snapshot.organization ||
       ["roots", "addresses"].some(key => JSON.stringify(prior.scope[key]) !== JSON.stringify(snapshot.scope[key])))) {
-      return reply({error: "This browser tab already has evidence for another scope. Open Paridhi in a fresh tab to use a different workspace."}, 422);
+      return reply({error: "This browser tab already has evidence for another scope. Use My imported records to clear this tab’s saved history before importing a different scope."}, 422);
     }
     if (history.some(item => item.id === snapshot.id)) return reply({id: snapshot.id, created: false});
     history.unshift(snapshot);
@@ -184,5 +187,11 @@ window.atlasHosting = (() => {
     return fetch(path, init);
   }
 
-  return {request};
+  function clearImports() {
+    sessionStorage.removeItem(storageKey);
+    historyRevision++;
+    history = [];
+  }
+
+  return {request, clearImports};
 })();

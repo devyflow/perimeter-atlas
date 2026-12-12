@@ -17,7 +17,7 @@ On 9 December 2026 at **13:48:48 IST** (08:18:48 UTC), the collector queried pub
 | Hosting and ownership | Reopening the saved snapshot and reimporting the captured batch both report hosting provider Vercel from the project hostname, owner Unassigned, status Review ownership and exposure Unknown. All three CT records have wildcard coverage. They provide no project ownership link. |
 | Capture integrity | SHA-256 470c0bc52706422c8b162411ea0870a60c55c5481540a3882401edbf6835c1cc. |
 
-The public demo publishes the summary receipt. The dated non-synthetic bundle can be imported or replayed offline. The verification database is local, and the Northstar walkthrough uses a separate synthetic dataset. [Capture](evidence/2026-12-09-discovery.json) · [Summary receipt](../web/discovery-proof.json) · [Replay command](collector.md#replay-the-published-validation) · [Round 2 guide](https://perimeter-atlas-round2.vercel.app/#guide)
+The public demo publishes the summary receipt. The dated non-synthetic bundle can be imported or replayed offline. The verification database is local, and the Northstar walkthrough uses a separate synthetic dataset. [Capture](evidence/2026-12-09-discovery.json) · [Summary receipt](../web/discovery-proof.json) · [Replay command](collector.md#replay-the-published-validation) · [Round 2 guide](https://paridhi-devyflow.vercel.app/#guide)
 
 To repeat the check against the same approved hostname:
 
@@ -167,8 +167,8 @@ Use a fresh browser context at 375 px with cache disabled, 150 ms emulated laten
 ## Release evidence and remaining limits
 
 - The corrected unit suite passed 57 tests locally on Python 3.14.3. The standalone verifier passed all checks and the fixture regeneration check matched. Existing model expectations now check corroborated inputs or abstention from a lone title. The collector applicability assertion now cites both the observed version and the advisory range.
-- The initial production verification used commit 2878b9b78dafb438f60025758cf8460791de3e39. Both Python matrix jobs passed the unit suite and standalone invariants before deployment. [GitHub Actions](https://github.com/devyflow/perimeter-atlas/actions/runs/48243076272)
+- The initial production verification used commit 2878b9b78dafb438f60025758cf8460791de3e39. Both Python matrix jobs passed the unit suite and standalone invariants before deployment. [GitHub Actions](https://github.com/devyflow/paridhi/actions/runs/48243076272)
 - The production run for that build at 375 px with the documented throttle showed initial Overview metrics in 0.79 s, an interactive queue in 1.87 s and the intake form in 0.74 s. The static intake introduction was also visible with JavaScript disabled. An earlier release measured 2.12 s for the Overview, and an intake run before the static introduction took 3.42 s. These are observed timings under emulation.
-- The production browser walkthrough passed with no console errors. A fresh tab accepted the wrapped collector fixture directly and displayed Stripe's imported missing-integrity flag. Hosted sample preview and save also passed. [Public demo](https://perimeter-atlas-round2.vercel.app/)
+- The production browser walkthrough passed with no console errors. A fresh tab accepted the wrapped collector fixture directly and displayed Stripe's imported missing-integrity flag. Hosted sample preview and save also passed. [Public demo](https://paridhi-devyflow.vercel.app/)
 - The live run verified DNS and CT coverage for the Round 2 hostname. The synthetic walkthrough illustrates CVE analysis and remediation workflow.
 - The synthetic model evaluation describes fixture performance. Real environment labels and operational calibration require independent evidence.

@@ -32,10 +32,10 @@ def initial_summary(snapshot):
     endpoints = snapshot["endpoints"]
     applicable = [row for row in snapshot["findings"] if row["verdict"] == "Applicable"]
     entries = (
-        ("Observed assets", len(assets), f"{sum(not item['registered'] for item in assets)} outside registry"),
-        ("API routes", len(endpoints), f"{sum(not item['documented'] for item in endpoints)} undocumented"),
-        ("Applicable findings", len(applicable), f"{sum(item['risk'] >= 85 for item in applicable)} urgent"),
-        ("Third parties", len(snapshot["third_parties"]), f"{len(snapshot['dependencies'])} observed relationships"),
+        ("Sites and systems", len(assets), f"{sum(not item['registered'] for item in assets)} missing from the owner’s list"),
+        ("API routes", len(endpoints), f"{sum(not item['documented'] for item in endpoints)} missing from the API docs"),
+        ("Issues that apply", len(applicable), f"{sum(item['risk'] >= 85 for item in applicable)} urgent"),
+        ("External suppliers", len(snapshot["third_parties"]), f"{len(snapshot['dependencies'])} links to assets"),
     )
     metrics = "".join(
         f"<div><dt>{label}</dt><dd>{count}</dd><span>{detail}</span></div>" for label, count, detail in entries
