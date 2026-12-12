@@ -1,4 +1,4 @@
-# Paridhi · परिधि
+# <img src="web/favicon.svg" width="40" height="40" alt=""> Paridhi · परिधि
 
 **Which service needs a patch when a supplier ships an advisory?** Paridhi traces the affected component to a deployed version, a business service and the team that owns it. Each verdict links back to the records that decided it.
 
