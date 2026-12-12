@@ -155,7 +155,7 @@ window.atlasHosting = (() => {
     const prior = history[0];
     if (prior && (prior.organization !== snapshot.organization ||
       ["roots", "addresses"].some(key => JSON.stringify(prior.scope[key]) !== JSON.stringify(snapshot.scope[key])))) {
-      return reply({error: "This browser tab already has evidence for another scope. Open Atlas in a fresh tab to use a different workspace."}, 422);
+      return reply({error: "This browser tab already has evidence for another scope. Open Paridhi in a fresh tab to use a different workspace."}, 422);
     }
     if (history.some(item => item.id === snapshot.id)) return reply({id: snapshot.id, created: false});
     history.unshift(snapshot);

@@ -29,7 +29,7 @@ class handler(BaseHTTPRequestHandler):
         if action not in ("mode=preview", "mode=analyze"):
             return self._reply(404, {"error": "Unknown evidence operation."})
         if self.headers.get("Sec-Fetch-Site") == "cross-site":
-            return self._reply(403, {"error": "Open Perimeter Atlas to import evidence."})
+            return self._reply(403, {"error": "Open Paridhi to import evidence."})
         if self.headers.get("Content-Type", "").split(";")[0].strip().lower() != "application/json":
             return self._reply(415, {"error": "Send a JSON evidence file."})
         try:

@@ -1,6 +1,6 @@
 # Passive discovery and retained archives
 
-Perimeter Atlas can collect public DNS and Certificate Transparency (CT) records for one exact hostname, or validate a retained atlas/v1 export. Use only evidence for hosts and addresses you control or have written permission to assess.
+Paridhi can collect public DNS and Certificate Transparency (CT) records for one exact hostname, or validate a retained atlas/v1 export. Use only evidence for hosts and addresses you control or have written permission to assess.
 
 ## Public record collection
 

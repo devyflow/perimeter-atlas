@@ -118,7 +118,7 @@ function createIntakePage({root, esc, post, onSaved}) {
         ["Wildcard names omitted", counts.wildcards], ["Other entries skipped", counts.skipped]].map(([label, amount]) =>
         "<dt>" + label + "</dt><dd>" + esc(amount) + "</dd>").join("") + "</dl><p>" +
       (records ? "Saving creates a partial snapshot. Routes from contracts have unverified exposure." : "This preview contains no in-scope records to save.") + "</p>" :
-      '<p class="intake-state">Preview shows the evidence Atlas can keep and any names outside your approved scope.</p>';
+      '<p class="intake-state">Preview shows the evidence Paridhi can keep and any names outside your approved scope.</p>';
     if (focus && issues.length) problems.focus();
   }
 

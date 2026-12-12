@@ -12,9 +12,9 @@ const sections = {
   suppliers: ["Suppliers", "Third-party dependencies", "M3 7h7v7H3zM14 3h7v7h-7zM14 14h7v7h-7zM10 10l4-4m-4 6 4 5"],
   changes: ["Changes", "Snapshot changes", "M3 12a9 9 0 1 1 3 6.7M3 5v7h7m2-5v5l3 2"],
   evidence: ["Evidence intake", "Evidence intake", "M4 4h11l5 5v11H4zM15 4v6h5m-8 7v-6m-3 3 3-3 3 3"],
-  guide: ["How it works", "How Perimeter Atlas works", "M12 7h.01m-1 4h1v6m-1 0h3m7-5a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"],
+  guide: ["How it works", "How Paridhi works", "M12 7h.01m-1 4h1v6m-1 0h3m7-5a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"],
   method: ["Methodology", "Evidence and scoring", "M4 4h14a2 2 0 0 1 2 2v14H6a2 2 0 0 1-2-2V4zm4 4h8m-8 4h8m-8 4h5"],
-  coverage: ["Coverage", "UC4 coverage", "M3 5h4v4H3zm0 10h4v4H3zm7-8h11m-11 10h11"],
+  coverage: ["Coverage", "Implementation map", "M3 5h4v4H3zm0 10h4v4H3zm7-8h11m-11 10h11"],
 };
 const $ = id => document.getElementById(id);
 const content = $("content");
@@ -385,36 +385,36 @@ function coverage() {
   const screenLinks = names => names.map(name => '<a class="jump" href="#' + name + '">' + esc(sections[name][0]) + "</a>").join(" · ");
   const fileLinks = names => names.map(name => '<a class="jump" href="https://github.com/devyflow/perimeter-atlas/blob/main/' +
     name + '"><code>' + esc(name) + "</code></a>").join(" · ");
-  return '<div class="stack"><section class="panel info"><h2>Six challenge tasks</h2>' +
+  return '<div class="stack"><section class="panel info"><h2>Engineering workflows</h2>' +
     table(["Task", "Demo screens", "Implementation"], tasks, ([title, screens, files, detail]) =>
-      ["<strong>" + esc(title) + "</strong>" + sub(detail), screenLinks(screens), fileLinks(files)], "UC4 challenge tasks") +
+      ["<strong>" + esc(title) + "</strong>" + sub(detail), screenLinks(screens), fileLinks(files)], "Engineering workflows") +
     '</section><section class="panel info"><h2>Platform components</h2>' +
     table(["Component", "Demo screens", "Implementation"], components, ([title, screens, files]) =>
-      [esc(title), screenLinks(screens), fileLinks(files)], "UC4 platform components") + "</section></div>";
+      [esc(title), screenLinks(screens), fileLinks(files)], "Platform components") + "</section></div>";
 }
 
 function guide() {
   return '<div class="stack guide">' +
     '<section class="panel info"><h2>From evidence to a decision</h2>' +
-    '<ol class="guide-steps"><li><h3>Import an approved export</h3><p>Upload an Atlas batch or combine API contracts, certificate records and SBOMs in Evidence intake. ' +
-    'Atlas checks scope, reports malformed rows and stores the accepted evidence as a dated snapshot.</p></li>' +
-    '<li><h3>Read the deciding evidence</h3><p>Atlas links observations to assets and compares recorded versions and configuration facts with advisory ranges. ' +
+    '<ol class="guide-steps"><li><h3>Import an approved export</h3><p>Upload an evidence batch or combine API contracts, certificate records and SBOMs in Evidence intake. ' +
+    'Paridhi checks scope, reports malformed rows and stores the accepted evidence as a dated snapshot.</p></li>' +
+    '<li><h3>Read the deciding evidence</h3><p>Paridhi links observations to assets and compares recorded versions and configuration facts with advisory ranges. ' +
     'Open a finding for its verdict, confidence, source, time and remediation.</p></li>' +
     '<li><h3>Follow the impact and compare</h3><p>Select a business service in the supplier graph to trace its dependency. ' +
     'Import a newer batch with the same organization and scope to see the most important changes first.</p></li></ol>' +
     '<div class="guide-actions"><a class="button primary" href="#overview" data-start-demo>Start demo</a>' +
     '<a class="jump" href="#evidence">Try evidence intake</a></div></section>' +
     '<section class="panel info"><h2>Live discovery proof</h2><div id="live-discovery-proof">' +
-    '<p>Public DNS and certificate records for the Round 2 hostname were checked and imported into Atlas.</p>' +
+    '<p>Public DNS and certificate records for the project hostname were imported into Paridhi.</p>' +
     '</div><a class="jump" href="https://github.com/devyflow/perimeter-atlas/blob/main/docs/release-audit.md#live-passive-discovery-verification">Read the verification audit</a></section>' +
-    '<section class="panel info"><h2>What to show in Round 2</h2><dl class="guide-walkthrough">' +
+    '<section class="panel info"><h2>Follow the checkout case</h2><dl class="guide-walkthrough">' +
     '<dt><a class="jump" href="#overview">Overview</a></dt><dd>Open <strong>Payment gateway update required</strong> and read the version evidence and priority factors.</dd>' +
     '<dt><a class="jump" href="#assets">Assets</a> and <a class="jump" href="#apis">APIs</a></dt><dd>Find <strong>dev-admin</strong> and its undocumented <strong>/api/preview</strong> route.</dd>' +
     '<dt><a class="jump" href="#suppliers">Suppliers</a></dt><dd>Open <strong>PillarPay</strong> and follow the relationship to Checkout.</dd>' +
     '<dt><a class="jump" href="#changes">Changes</a></dt><dd>Choose <strong>Replay next snapshot</strong> to see the checkout patch and new exposure. Choose <strong>Restart demo</strong> to repeat.</dd>' +
     '</dl></section><section class="panel info"><h2>Where the evidence lives</h2>' +
     '<p>The demo uses synthetic snapshots. Hosted uploads are analyzed by Vercel and the resulting history is held in the browser tab. ' +
-    'For confidential evidence, run the local edition. It stores snapshots in SQLite and watches the inbox for new Atlas batches.</p>' +
+    'For confidential evidence, run the local edition. It stores snapshots in SQLite and watches the inbox for new evidence batches.</p>' +
     '<p>New findings depend on the evidence you import. API contracts describe routes and authentication schemes. Exposure requires a separate observation.</p></section></div>';
 }
 
@@ -435,7 +435,7 @@ async function showDiscoveryProof() {
       facts({
         "Public DNS": dns.A + " A · " + dns.AAAA + " AAAA · " + dns.CNAME + " CNAME",
         "Public CT issuances": dns.CT + " · " + proof.wildcard_certificates + " wildcard",
-        "Atlas import": validation.observations + " accepted · " + validation.excluded + " excluded · " + validation.quarantined + " quarantined",
+        "Evidence import": validation.observations + " accepted · " + validation.excluded + " excluded · " + validation.quarantined + " quarantined",
         "Service exposure": validation.exposure,
         "Hosting provider (hostname)": validation.hosting_provider,
         Ownership: validation.ownership + " · " + validation.owner,
@@ -451,7 +451,7 @@ function draw() {
   const [subtitle, label] = intro(snapshot);
   $("page-title").textContent = sections[currentSection][1];
   $("page-subtitle").textContent = currentSection === "evidence" ? "Turn approved exports into a scoped evidence snapshot." : subtitle;
-  $("organization").textContent = snapshot?.organization || "Perimeter Atlas";
+  $("organization").textContent = snapshot?.organization || "Paridhi";
   $("origin-label").textContent = label;
   $("advance").hidden = workspace !== "demo" || !snapshot || ["evidence", "guide", "coverage"].includes(currentSection);
   $("advance").disabled = mutating;
@@ -469,7 +469,7 @@ function draw() {
     return;
   }
   if (currentSection === "coverage") {
-    $("page-subtitle").textContent = "Find the screen and source file for each Round 2 requirement.";
+    $("page-subtitle").textContent = "Explore the code behind each workflow.";
     content.innerHTML = coverage();
     return;
   }
@@ -487,7 +487,7 @@ function draw() {
     return;
   }
   if (!snapshot) {
-    content.innerHTML = '<section class="panel info"><h2>No imported evidence yet</h2><p>Use Import evidence for a prepared Atlas batch or open <a class="jump" href="#evidence">Evidence intake</a> to combine standard exports for your approved scope.</p></section>';
+    content.innerHTML = '<section class="panel info"><h2>No imported evidence yet</h2><p>Use Import evidence for a prepared evidence batch or open <a class="jump" href="#evidence">Evidence intake</a> to combine standard exports for your approved scope.</p></section>';
     return;
   }
   indexDetails(snapshot);

@@ -1,4 +1,4 @@
-"""Run Perimeter Atlas on loopback with persistent, evidence-only snapshots."""
+"""Run Paridhi on loopback with persistent, evidence-only snapshots."""
 
 import argparse
 import hashlib
@@ -19,6 +19,8 @@ ROOT = Path(__file__).resolve().parent
 MAX_BATCH = 2_000_000
 FILES = {
     "/": ("index.html", "text/html; charset=utf-8"),
+    "/case-study.html": ("case-study.html", "text/html; charset=utf-8"),
+    "/case-study.pdf": ("case-study.pdf", "application/pdf"),
     "/favicon.svg": ("favicon.svg", "image/svg+xml"),
     "/discovery-proof.json": ("discovery-proof.json", "application/json; charset=utf-8"),
     "/style.css": ("style.css", "text/css; charset=utf-8"),
@@ -263,7 +265,7 @@ def main():
     stop = threading.Event()
     with ThreadingHTTPServer(("127.0.0.1", args.port), handler_class(repository)) as server:
         threading.Thread(target=watch, args=(args.watch, repository, stop), daemon=True).start()
-        print(f"Perimeter Atlas  http://127.0.0.1:{server.server_port}/", flush=True)
+        print(f"Paridhi  http://127.0.0.1:{server.server_port}/", flush=True)
         print(f"Watching local evidence folder  {args.watch.resolve()}", flush=True)
         try:
             server.serve_forever()

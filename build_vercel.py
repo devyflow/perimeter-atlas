@@ -20,6 +20,8 @@ RELEASE_FILES = {
     "hosting/hosted.js": "public/hosted.js",
     "web/app.js": "public/app.js",
     "web/intake.js": "public/intake.js",
+    "web/case-study.html": "public/case-study.html",
+    "web/case-study.pdf": "public/case-study.pdf",
     "web/favicon.svg": "public/favicon.svg",
     "web/discovery-proof.json": "public/discovery-proof.json",
 }

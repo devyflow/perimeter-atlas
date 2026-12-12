@@ -38,11 +38,12 @@ h3 { font-size: 1.01rem; line-height: 1.3; }
 .shell { display: grid; grid-template-columns: 216px minmax(0, 1fr); min-height: 100dvh; }
 .sidebar { position: sticky; top: 0; min-height: 100dvh; height: 100dvh; background: var(--deep); color: #eef7f1; padding: 26px 14px 18px; display: flex; flex-direction: column; }
 .brand { display: flex; align-items: center; gap: 13px; text-decoration: none; font-size: 1.08rem; letter-spacing: -.035em; line-height: 1; margin: 0 12px 43px; }
+.case-link { display: inline-block; width: fit-content; margin: -24px 12px 18px; color: #b8ddc7; font-size: .82rem; text-underline-offset: 3px; }
 .brand strong { font-weight: 760; }
 .brand small { display: block; margin-top: 7px; color: #adc7bd; font-size: .71rem; font-weight: 450; letter-spacing: 0; }
-.brand-mark { width: 27px; height: 27px; flex: 0 0 27px; border: 1px solid #8dd8ad; border-radius: 8px; position: relative; transform: rotate(-12deg); }
-.brand-mark::before, .brand-mark::after { content: ""; position: absolute; inset: 6px; border: 1px solid #8dd8ad; transform: rotate(40deg); border-radius: 2px; }
-.brand-mark::after { inset: 10px; background: #8dd8ad; }
+.brand-mark { width: 27px; height: 27px; flex: 0 0 27px; border: 1px solid #8dd8ad; border-radius: 50%; position: relative; }
+.brand-mark::before, .brand-mark::after { content: ""; position: absolute; inset: 6px; border: 1px solid #8dd8ad; border-radius: 50%; }
+.brand-mark::after { inset: 0 2px auto auto; width: 6px; height: 6px; background: #8dd8ad; }
 nav { display: grid; gap: 3px; }
 .nav-link { display: flex; align-items: center; gap: 11px; width: 100%; min-height: 41px; padding: 6px 12px; text-decoration: none; font-size: .87rem; color: #c1d3cb; border-radius: 7px; }
 .nav-link:hover { background: #1c342c; color: #fff; }
@@ -179,6 +180,7 @@ dialog::backdrop { background: #0e1e18a6; }
   .sidebar { position: static; min-height: 0; height: auto; padding: 10px 12px; }
   .brand { margin: 0 4px 9px; min-height: 39px; white-space: nowrap; }
   .brand small { display: none; }
+  .case-link { margin: 0 4px 12px; }
   nav { display: flex; overflow-x: auto; padding: 3px 3px 5px; }
   .nav-link { flex: 0 0 auto; width: auto; padding: 5px 10px; white-space: nowrap; min-height: 40px; }
   .source-status { display: none; }
